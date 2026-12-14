@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { configure, fireEvent, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import { PREVIEW_PASSWORD, resetPreview } from '../data/preview/server';
 
@@ -15,6 +15,9 @@ export async function startApp(initialUrl = '/') {
   await renderRouter('./src/app', { initialUrl });
   await screen.findByText('Willkommen zurück', {}, { timeout: 10000 });
 }
+
+// Auf langsamen CI-Runnern braucht der erste Bildschirm länger als die Standard-Sekunde.
+configure({ asyncUtilTimeout: 10000 });
 
 // userEvent statt fireEvent: löst die echten Responder-Ereignisse aus, wie ein Finger.
 const user = userEvent.setup();

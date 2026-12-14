@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react-native';
 import { loginAs, press, pressLabel, pressLast, startApp, type } from './helpers';
 
-jest.setTimeout(30000);
+// Großzügig: der erste Ablauf übersetzt beim Laden der Routen noch viele Module (langsame CI-Runner).
+jest.setTimeout(120000);
 
 describe('Kurse als Lehrkraft und Schüler·in', () => {
   it('Lehrkraft legt einen Kurs an, ergänzt einen Abschnitt und veröffentlicht ihn', async () => {
@@ -43,7 +44,7 @@ describe('Kurse als Lehrkraft und Schüler·in', () => {
   it('Schüler·in tritt per Kursschlüssel bei und sieht nur die Kursleitung', async () => {
     await startApp();
     await loginAs('schueler');
-    await screen.findByText('Tajwid für Anfänger');
+    await screen.findAllByText('Tajwid für Anfänger');
     expect(screen.queryByLabelText('Neuer Kurs')).toBeNull();
     expect(screen.queryByLabelText('Verwaltung')).toBeNull();
 

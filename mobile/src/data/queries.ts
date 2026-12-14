@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../auth/session';
-import type { CourseDetail, CourseInput, CourseRole, CourseStatus, SectionInput, UserRole } from './types';
+import type { CopyCourseInput, CourseDetail, CourseInput, CourseRole, CourseStatus, MaterialInput, SectionInput, UploadFile, UserRole } from './types';
 
 /**
  * Datenzugriff mit TanStack Query (README, Abschnitt 6): Zwischenspeicher je Ansicht,
@@ -13,6 +13,9 @@ export const keys = {
   members: (id: string) => ['members', id] as const,
   users: (params: object) => ['users', params] as const,
   communityCode: ['communityCode'] as const,
+  circles: ['circles'] as const,
+  circleOverview: ['circles', 'overview'] as const,
+  circleMembers: (id: string) => ['circles', 'members', id] as const,
 };
 
 export function useCourses(params: { search?: string; status?: CourseStatus; scope?: 'mine' | 'all' } = {}) {
@@ -78,6 +81,15 @@ export function useCourseActions(course: CourseDetail | undefined) {
     }),
     deleteSection: useMutation({ mutationFn: (sectionId: string) => api.deleteSection(id, sectionId), ...settle }),
     reorder: useMutation({ mutationFn: (ids: string[]) => api.reorderSections(id, ids), ...settle }),
+    copy: useMutation({ mutationFn: (input: CopyCourseInput) => api.copyCourse(id, input), onSuccess: setDetail, onSettled: () => qc.invalidateQueries({ queryKey: ['courses'] }) }),
+    addMaterial: useMutation({ mutationFn: (v: { sectionId: string; input: MaterialInput }) => api.addMaterial(id, v.sectionId, v.input), ...settle }),
+    updateMaterial: useMutation({
+      mutationFn: (v: { sectionId: string; materialId: string; input: MaterialInput; version: string }) => api.updateMaterial(id, v.sectionId, v.materialId, v.input, v.version),
+      ...settle,
+    }),
+    deleteMaterial: useMutation({ mutationFn: (v: { sectionId: string; materialId: string }) => api.deleteMaterial(id, v.sectionId, v.materialId), ...settle }),
+    reorderMaterials: useMutation({ mutationFn: (v: { sectionId: string; ids: string[] }) => api.reorderMaterials(id, v.sectionId, v.ids), ...settle }),
+    upload: useMutation({ mutationFn: (v: { sectionId: string; file: UploadFile; title?: string }) => api.uploadMaterial(id, v.sectionId, v.file, v.title), ...settle }),
     addMember: useMutation({ mutationFn: (v: { username: string; role: CourseRole }) => api.addMember(id, v.username, v.role), ...settle }),
     removeMember: useMutation({ mutationFn: (userId: string) => api.removeMember(id, userId), ...settle }),
   };
@@ -114,4 +126,42 @@ export function useSetCommunityCode() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({ mutationFn: (code: string | null) => api.setCommunityCode(code), onSuccess: (r) => qc.setQueryData(keys.communityCode, r) });
+}
+
+export function useCircles() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.circles, queryFn: () => api.circles(), staleTime: 60_000 });
+}
+
+export function useCircleOverview(enabled = true) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.circleOverview, queryFn: () => api.circleOverview(), enabled });
+}
+
+export function useCircleMembers(id: string | null) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.circleMembers(id ?? ''), queryFn: () => api.circleMembers(id!), enabled: !!id });
+}
+
+/** Kreise anlegen/ändern (Admin) und Personen zuordnen/bestätigen (Lehrkraft, Admin). */
+export function useCircleActions() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const settle = {
+    onSettled: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: ['circles'] }), qc.invalidateQueries({ queryKey: ['users'] }), qc.invalidateQueries({ queryKey: ['courses'] })]),
+  };
+  return {
+    create: useMutation({ mutationFn: (input: { name: string; description?: string }) => api.createCircle(input), ...settle }),
+    update: useMutation({ mutationFn: (v: { id: string; name: string; description?: string }) => api.updateCircle(v.id, v), ...settle }),
+    remove: useMutation({ mutationFn: (id: string) => api.deleteCircle(id), ...settle }),
+    assign: useMutation({ mutationFn: (v: { circleId: string; username: string }) => api.assignCircle(v.circleId, v.username), ...settle }),
+    confirm: useMutation({ mutationFn: (v: { circleId: string; userId: string }) => api.confirmCircleMember(v.circleId, v.userId), ...settle }),
+    removeMember: useMutation({ mutationFn: (v: { circleId: string; userId: string }) => api.removeCircleMember(v.circleId, v.userId), ...settle }),
+  };
+}
+
+export function useFileLink() {
+  const api = useApi();
+  return useMutation({ mutationFn: (v: { courseId: string; sectionId: string; materialId: string }) => api.fileLink(v.courseId, v.sectionId, v.materialId) });
 }

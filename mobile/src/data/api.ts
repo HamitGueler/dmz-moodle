@@ -1,6 +1,27 @@
 import { API_URL, isPreview } from './config';
 import { previewFetch } from './preview/server';
-import type { CourseDetail, CourseInput, CourseStatus, CourseSummary, Member, Paged, Section, SectionInput, Token, User, UserRole, CourseRole } from './types';
+import type {
+  Circle,
+  CircleMember,
+  CircleOverview,
+  CopyCourseInput,
+  CourseDetail,
+  CourseInput,
+  CourseRole,
+  CourseStatus,
+  CourseSummary,
+  FileLink,
+  Material,
+  MaterialInput,
+  Member,
+  Paged,
+  Section,
+  SectionInput,
+  Token,
+  UploadFile,
+  User,
+  UserRole,
+} from './types';
 
 /**
  * Typisierter Client für das .NET-Backend (README, Abschnitt 6). Der Server ist die Quelle der
@@ -57,6 +78,7 @@ type RequestOptions = { auth?: boolean; retry?: boolean; ifMatch?: string };
 
 export class ApiClient {
   private readonly base: string;
+  private readonly root: string;
 
   constructor(
     base: string,
@@ -64,7 +86,8 @@ export class ApiClient {
     private readonly onUnauthorized: () => void = () => undefined,
     private readonly fetchImpl: Fetch = isPreview ? previewFetch : (input, init) => fetch(input, init),
   ) {
-    this.base = validateBaseUrl(base) + '/api/v1';
+    this.root = validateBaseUrl(base);
+    this.base = this.root + '/api/v1';
   }
 
   async request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
@@ -82,7 +105,9 @@ export class ApiClient {
 
   private async once<T>(method: string, path: string, body: unknown, opts: RequestOptions): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    // Bei Formularen (Datei-Upload) setzt fetch den Content-Type samt Trennzeichen selbst.
+    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
     if (opts.ifMatch) headers['If-Match'] = opts.ifMatch;
     const auth = opts.auth ?? true;
     if (auth) {
@@ -97,7 +122,7 @@ export class ApiClient {
       response = await this.fetchImpl(this.base + path, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
         signal: controller.signal,
       });
     } catch {
@@ -124,7 +149,7 @@ export class ApiClient {
   login(username: string, password: string) {
     return this.request<Token>('POST', '/auth/login', { username, password }, { auth: false });
   }
-  register(input: { username: string; displayName: string; password: string; communityCode: string }) {
+  register(input: { username: string; displayName: string; password: string; communityCode: string; circleId?: string | null }) {
     return this.request<Token>('POST', '/auth/register', input, { auth: false });
   }
   usernameAvailable(username: string) {
@@ -138,6 +163,39 @@ export class ApiClient {
   }
   changePassword(currentPassword: string, newPassword: string) {
     return this.request<Token>('PUT', '/me/password', { currentPassword, newPassword });
+  }
+  chooseCircle(circleId: string | null) {
+    return this.request<User>('PUT', '/me/circle', { circleId });
+  }
+
+  // ---------- Kreise ----------
+  /** Öffentlich: Namen für Registrierung und Kursformular. */
+  circles() {
+    return this.request<Circle[]>('GET', '/circles', undefined, { auth: false });
+  }
+  circleOverview() {
+    return this.request<CircleOverview[]>('GET', '/circles/overview');
+  }
+  createCircle(input: { name: string; description?: string }) {
+    return this.request<Circle>('POST', '/circles', input);
+  }
+  updateCircle(id: string, input: { name: string; description?: string }) {
+    return this.request<Circle>('PUT', `/circles/${id}`, input);
+  }
+  deleteCircle(id: string) {
+    return this.request<void>('DELETE', `/circles/${id}`);
+  }
+  circleMembers(id: string) {
+    return this.request<CircleMember[]>('GET', `/circles/${id}/members`);
+  }
+  assignCircle(id: string, username: string) {
+    return this.request<CircleMember>('POST', `/circles/${id}/members`, { username });
+  }
+  confirmCircleMember(id: string, userId: string) {
+    return this.request<CircleMember>('POST', `/circles/${id}/members/${userId}/confirm`);
+  }
+  removeCircleMember(id: string, userId: string) {
+    return this.request<void>('DELETE', `/circles/${id}/members/${userId}`);
   }
 
   // ---------- Kurse ----------
@@ -161,6 +219,9 @@ export class ApiClient {
   }
   deleteCourse(id: string, version: string) {
     return this.request<void>('DELETE', `/courses/${id}`, undefined, { ifMatch: version });
+  }
+  copyCourse(id: string, input: CopyCourseInput) {
+    return this.request<CourseDetail>('POST', `/courses/${id}/copy`, input);
   }
   newEnrollmentKey(id: string) {
     return this.request<{ enrollmentKey: string }>('POST', `/courses/${id}/enrollment-key`);
@@ -191,6 +252,33 @@ export class ApiClient {
   }
   reorderSections(id: string, sectionIds: string[]) {
     return this.request<Section[]>('PUT', `/courses/${id}/sections/order`, { sectionIds });
+  }
+
+  // ---------- Material ----------
+  addMaterial(id: string, sectionId: string, input: MaterialInput) {
+    return this.request<Material>('POST', `/courses/${id}/sections/${sectionId}/materials`, input);
+  }
+  updateMaterial(id: string, sectionId: string, materialId: string, input: MaterialInput, version: string) {
+    return this.request<Material>('PUT', `/courses/${id}/sections/${sectionId}/materials/${materialId}`, input, { ifMatch: version });
+  }
+  deleteMaterial(id: string, sectionId: string, materialId: string) {
+    return this.request<void>('DELETE', `/courses/${id}/sections/${sectionId}/materials/${materialId}`);
+  }
+  reorderMaterials(id: string, sectionId: string, materialIds: string[]) {
+    return this.request<Material[]>('PUT', `/courses/${id}/sections/${sectionId}/materials/order`, { materialIds });
+  }
+  uploadMaterial(id: string, sectionId: string, file: UploadFile, title?: string) {
+    const form = new FormData();
+    if (file.file) form.append('file', file.file, file.name);
+    // React Native: Datei als { uri, name, type } (wird beim Senden gestreamt).
+    else form.append('file', { uri: file.uri, name: file.name, type: file.mimeType ?? 'application/octet-stream', size: file.size } as unknown as Blob);
+    if (title) form.append('title', title);
+    return this.request<Material>('POST', `/courses/${id}/sections/${sectionId}/materials/files`, form);
+  }
+  /** Kurzlebige, signierte Adresse zum Öffnen einer Datei (Browser, Mediaplayer). */
+  async fileLink(id: string, sectionId: string, materialId: string): Promise<FileLink> {
+    const link = await this.request<FileLink>('GET', `/courses/${id}/sections/${sectionId}/materials/${materialId}/link`);
+    return { ...link, url: link.url.startsWith('/') ? this.root + link.url : link.url };
   }
 
   // ---------- Verwaltung ----------

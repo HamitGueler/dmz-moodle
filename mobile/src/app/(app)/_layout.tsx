@@ -3,6 +3,7 @@ import { Redirect, Tabs, usePathname } from 'expo-router';
 import { BottomBar, SideBar } from '../../navigation/NavBar';
 import { useUser } from '../../auth/session';
 import { useIsWide } from '../../theme/useLayout';
+import { canAssignCircles } from '../../domain/rules';
 
 /** Bereich nach der Anmeldung: Tabs unten (Handy) bzw. Seitenleiste (ab 900 px). */
 export default function AppLayout() {
@@ -18,7 +19,7 @@ export default function AppLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Start' }} />
       <Tabs.Screen name="kurse" options={{ title: 'Kurse' }} />
-      <Tabs.Screen name="verwaltung" options={{ title: 'Verwaltung', href: user.role === 'Admin' ? undefined : null }} />
+      <Tabs.Screen name="verwaltung" options={{ title: 'Verwaltung', href: canAssignCircles(user.role) ? undefined : null }} />
       <Tabs.Screen name="profil" options={{ title: 'Profil' }} />
     </Tabs>
   );

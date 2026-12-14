@@ -1,9 +1,23 @@
-import type { CourseRole, CourseStatus, UserRole } from '../data/types';
+import type { CircleStatus, CourseAudience, CourseRole, CourseStatus, UserRole } from '../data/types';
 
 /** Deutsche Bezeichnungen und Formatierung (README, Abschnitt 3 „Sprache“). */
 export const roleLabel: Record<UserRole, string> = { Admin: 'Admin', Teacher: 'Lehrkraft', Student: 'Schüler·in' };
 export const courseRoleLabel: Record<CourseRole, string> = { Teacher: 'Kursleitung', Student: 'Teilnehmend' };
 export const statusLabel: Record<CourseStatus, string> = { Draft: 'Entwurf', Published: 'Veröffentlicht', Archived: 'Archiviert' };
+export const audienceLabel: Record<CourseAudience, string> = { Enrolled: 'Nur mit Kursschlüssel', Community: 'Ganze Gemeinschaft', Circles: 'Bestimmte Kreise' };
+export const audienceDescription: Record<CourseAudience, string> = {
+  Enrolled: 'Nur wer eingeladen ist oder den Kursschlüssel kennt, sieht den Kurs.',
+  Community: 'Alle Mitglieder sehen den Kurs ohne Schlüssel, z. B. Tajwid für Brüder und Schwestern.',
+  Circles: 'Nur bestätigte Mitglieder der gewählten Kreise sehen den Kurs ohne Schlüssel.',
+};
+export const circleStatusLabel: Record<CircleStatus, string> = { None: 'Kein Kreis', Pending: 'Wartet auf Bestätigung', Confirmed: 'Bestätigt' };
+
+/** Dateigröße deutsch: „820 KB“, „3,4 MB“. */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
+}
 
 const dateFormat = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
 

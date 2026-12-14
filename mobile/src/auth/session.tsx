@@ -31,7 +31,7 @@ type SessionValue = {
   state: SessionState;
   api: ApiClient;
   login: (username: string, password: string) => Promise<void>;
-  register: (input: { username: string; displayName: string; password: string; communityCode: string }) => Promise<void>;
+  register: (input: { username: string; displayName: string; password: string; communityCode: string; circleId?: string | null }) => Promise<void>;
   /** Nach Passwortwechsel: neues Token übernehmen. */
   applyToken: (token: Token) => Promise<void>;
   setUser: (user: User) => void;

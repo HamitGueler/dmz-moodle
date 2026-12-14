@@ -1,4 +1,4 @@
-import type { CourseRole, CourseStatus, UserRole } from '../data/types';
+import type { CircleStatus, CourseAudience, CourseRole, CourseStatus, UserRole } from '../data/types';
 
 /**
  * Kursregeln, gespiegelt aus dem Backend (DmzMoodle.Domain/CourseAccess.cs). Maßgeblich ist
@@ -7,8 +7,16 @@ import type { CourseRole, CourseStatus, UserRole } from '../data/types';
  */
 export const canCreateCourse = (role: UserRole) => role === 'Teacher' || role === 'Admin';
 
-export const canView = (role: UserRole, membership: CourseRole | null, status: CourseStatus) =>
-  role === 'Admin' || membership === 'Teacher' || (membership === 'Student' && status !== 'Draft');
+/** Sehen: Admin, Lehrkräfte, Eingeschriebene außer bei Entwürfen, sonst nur veröffentlichte Kurse der eigenen Zielgruppe. */
+export const canView = (role: UserRole, membership: CourseRole | null, status: CourseStatus, reachesUser = false) =>
+  role === 'Admin' || membership === 'Teacher' || (membership === 'Student' && status !== 'Draft') || (reachesUser && status === 'Published');
+
+/** Gemeinschaftskurse erreichen alle, Kreiskurse nur bestätigte Mitglieder eines der Kreise. */
+export const reaches = (audience: CourseAudience, circleStatus: CircleStatus, userCircleIsCourseCircle: boolean) =>
+  audience === 'Community' || (audience === 'Circles' && circleStatus === 'Confirmed' && userCircleIsCourseCircle);
+
+export const canManageCircles = (role: UserRole) => role === 'Admin';
+export const canAssignCircles = (role: UserRole) => role === 'Teacher' || role === 'Admin';
 
 export const canManage = (role: UserRole, membership: CourseRole | null) =>
   role === 'Admin' || (membership === 'Teacher' && role !== 'Student');
@@ -18,6 +26,10 @@ export const canEditContent = (role: UserRole, membership: CourseRole | null, st
 
 export const canDelete = (role: UserRole, membership: CourseRole | null, status: CourseStatus) =>
   canManage(role, membership) && status !== 'Published';
+
+export const canCopy = (role: UserRole, membership: CourseRole | null) => canCreateCourse(role) && canManage(role, membership);
+
+export const canSeeSection = (canManageCourse: boolean, visible: boolean) => canManageCourse || visible;
 
 export const canSelfEnroll = (status: CourseStatus) => status === 'Published';
 

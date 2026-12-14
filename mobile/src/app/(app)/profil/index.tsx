@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { KeyRound, LogOut, Moon, UserRound } from 'lucide-react-native';
+import { KeyRound, LogOut, Moon, UserRound, UsersRound } from 'lucide-react-native';
 import { ActionButton } from '../../../components/buttons';
-import { ConfirmDialog } from '../../../components/feedback';
+import { ConfirmDialog, useNotify } from '../../../components/feedback';
 import { SelectField } from '../../../components/fields';
-import { InfoRow, Panel, Screen, SectionHeader } from '../../../components/Layout';
+import { Banner, InfoRow, Panel, Screen, SectionHeader } from '../../../components/Layout';
+import { Icon } from '../../../components/ui/icon';
 import { Avatar, AvatarFallbackText } from '../../../components/ui/avatar';
 import { Heading } from '../../../components/ui/heading';
 import { HStack } from '../../../components/ui/hstack';
@@ -12,8 +13,10 @@ import { Text } from '../../../components/ui/text';
 import { VStack } from '../../../components/ui/vstack';
 import { useSession, useUser } from '../../../auth/session';
 import { Appearance, useAppearance } from '../../../data/appearance';
+import { errorMessage } from '../../../data/api';
 import { isPreview } from '../../../data/config';
-import { formatDate, roleLabel } from '../../../domain/format';
+import { useCircles } from '../../../data/queries';
+import { circleStatusLabel, formatDate, roleLabel } from '../../../domain/format';
 
 export default function ProfileScreen() {
   const user = useUser();
@@ -38,6 +41,8 @@ export default function ProfileScreen() {
           <InfoRow label="Mitglied seit" value={formatDate(user.createdAt)} />
         </VStack>
       </Panel>
+
+      <CirclePanel />
 
       <SectionHeader title="Darstellung" />
       <Panel className="p-5 gap-2">
@@ -67,5 +72,53 @@ export default function ProfileScreen() {
       </Text>
       <ConfirmDialog isOpen={confirmLogout} title="Abmelden?" message="Du kannst dich jederzeit wieder anmelden." confirmLabel="Abmelden" onConfirm={() => void logout()} onClose={() => setConfirmLogout(false)} />
     </Screen>
+  );
+}
+
+/** Eigenen Kreis wählen oder wechseln; jede neue Wahl muss eine Lehrkraft bestätigen. */
+function CirclePanel() {
+  const user = useUser();
+  const { api, setUser } = useSession();
+  const circles = useCircles();
+  const notify = useNotify();
+  const [busy, setBusy] = useState(false);
+  const choose = async (circleId: string) => {
+    setBusy(true);
+    try {
+      setUser(await api.chooseCircle(circleId || null));
+      notify('success', circleId ? 'Kreis gewählt' : 'Kreis entfernt', circleId ? 'Eine Lehrkraft bestätigt deine Wahl.' : undefined);
+    } catch (e) {
+      notify('error', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <SectionHeader title="Mein Kreis" />
+      <Panel className="p-5 gap-3">
+        <HStack className="items-center gap-2">
+          <Icon as={UsersRound} size="md" className="text-secondary-900" />
+          <Text bold className="flex-1 text-typography-900">Kreis</Text>
+          <Text size="sm" className={user.circleStatus === 'Confirmed' ? 'text-success-700' : 'text-typography-500'}>{circleStatusLabel[user.circleStatus]}</Text>
+        </HStack>
+        {circles.isError ? (
+          <Banner tone="danger">{errorMessage(circles.error)}</Banner>
+        ) : (
+          <SelectField
+            label="Mein Kreis"
+            value={user.circleId ?? ''}
+            onChange={(v) => void (busy || choose(v))}
+            options={[
+              { value: '', label: 'Kein Kreis', description: 'Du siehst Kurse für alle und Kurse mit Schlüssel.' },
+              ...(circles.data ?? []).map((c) => ({ value: c.id, label: c.name, description: c.description || undefined })),
+            ]}
+          />
+        )}
+        <Text size="sm" className="text-typography-500">
+          Nach einem Wechsel siehst du die Kurse des neuen Kreises erst, wenn eine Lehrkraft dich bestätigt hat.
+        </Text>
+      </Panel>
+    </>
   );
 }

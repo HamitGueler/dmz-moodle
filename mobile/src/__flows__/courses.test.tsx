@@ -45,6 +45,11 @@ describe('Kurse als Lehrkraft und Schüler·in', () => {
     await startApp();
     await loginAs('schueler');
     await screen.findAllByText('Tajwid für Anfänger');
+    // Startseite getrennt nach eigenem Kreis und Kursen für alle.
+    expect(await screen.findByText('Mein Kreis: Schwesternkreis')).toBeTruthy();
+    expect(screen.getAllByText('Für alle').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Die Krone der Braut').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Usul al-Fiqh')).toBeNull();
     expect(screen.queryByLabelText('Neuer Kurs')).toBeNull();
     expect(screen.queryByLabelText('Verwaltung')).toBeNull();
 
@@ -63,10 +68,13 @@ describe('Kurse als Lehrkraft und Schüler·in', () => {
     expect(screen.queryByText(/Amina/)).toBeNull();
   });
 
-  it('Admin sieht die Verwaltung, Schüler·innen nicht', async () => {
+  it('Admin sieht die Verwaltung mit Kreisen und Konten, Schüler·innen nicht', async () => {
     await startApp();
     await loginAs('admin');
     await pressLabel('Verwaltung');
+    await screen.findByText(/Mitglieder: /);
+    expect(screen.getByText(/auf Bestätigung/)).toBeTruthy();
+    await press(/^Konten$/);
     await screen.findByText('Gemeinschaftscode');
     expect(await screen.findByText('1234')).toBeTruthy();
   });

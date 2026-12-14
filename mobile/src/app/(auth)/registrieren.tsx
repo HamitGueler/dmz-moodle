@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'expo-router';
 import { AuthShell } from '../../components/AuthShell';
 import { Banner } from '../../components/Layout';
-import { PasswordField, TextField } from '../../components/fields';
+import { PasswordField, SelectField, TextField } from '../../components/fields';
 import { Button, ButtonSpinner, ButtonText } from '../../components/ui/button';
 import { HStack } from '../../components/ui/hstack';
 import { Text } from '../../components/ui/text';
@@ -10,6 +10,7 @@ import { useSession } from '../../auth/session';
 import { errorMessage } from '../../data/api';
 import { isPreview } from '../../data/config';
 import { PREVIEW_COMMUNITY_CODE } from '../../data/preview/server';
+import { useCircles } from '../../data/queries';
 import { displayNameError, isCommunityCode, passwordError, usernameError } from '../../domain/validation';
 
 type Errors = Partial<Record<'displayName' | 'username' | 'password' | 'repeat' | 'code', string>>;
@@ -21,6 +22,9 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [code, setCode] = useState('');
+  // Leere Zeichenkette = „Weiß ich noch nicht“; die Wahl muss eine Lehrkraft bestätigen.
+  const [circleId, setCircleId] = useState<string>('');
+  const circles = useCircles();
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,7 +44,7 @@ export default function RegisterScreen() {
     setBusy(true);
     setServerError(null);
     try {
-      await register({ username: username.trim().toLowerCase(), displayName: displayName.trim(), password, communityCode: code.trim() });
+      await register({ username: username.trim().toLowerCase(), displayName: displayName.trim(), password, communityCode: code.trim(), circleId: circleId || null });
     } catch (e) {
       setServerError(errorMessage(e));
       setBusy(false);
@@ -55,6 +59,16 @@ export default function RegisterScreen() {
       <PasswordField label="Passwort" value={password} onChangeText={setPassword} autoComplete="password-new" error={errors.password} hint="Mindestens 10 Zeichen." />
       <PasswordField label="Passwort wiederholen" value={repeat} onChangeText={setRepeat} autoComplete="password-new" error={errors.repeat} />
       <TextField label="Gemeinschaftscode" value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={4} error={errors.code} />
+      <SelectField
+        label="Mein Kreis"
+        value={circleId}
+        onChange={setCircleId}
+        error={circles.isError ? 'Kreise konnten nicht geladen werden. Du kannst ihn später im Profil wählen.' : undefined}
+        options={[
+          { value: '', label: 'Weiß ich noch nicht', description: 'Du kannst deinen Kreis später im Profil wählen.' },
+          ...(circles.data ?? []).map((c) => ({ value: c.id, label: c.name, description: `${c.description ? c.description + '. ' : ''}Eine Lehrkraft bestätigt deine Wahl.` })),
+        ]}
+      />
       {!!serverError && <Banner tone="danger">{serverError}</Banner>}
       <Button size="xl" className="rounded-xl h-[52px]" onPress={submit} isDisabled={busy} accessibilityLabel="Konto erstellen">
         {busy && <ButtonSpinner className="mr-2" />}

@@ -3,6 +3,7 @@ import { Animated, View } from 'react-native';
 import { BookOpen, GraduationCap, Users } from 'lucide-react-native';
 import type { CourseSummary } from '../data/types';
 import { courseAccent, courseRoleLabel, plural } from '../domain/format';
+import { brand } from '../theme';
 import { usePressScale } from './motion';
 import { StatusBadge, Tag } from './badges';
 import { Heading } from './ui/heading';
@@ -32,7 +33,7 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
       >
         <View style={{ backgroundColor: accent, height: 84, paddingHorizontal: 16, paddingVertical: 14, justifyContent: 'space-between', flexDirection: 'row' }}>
           <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
-            <Text bold className="text-typography-0 text-xl" style={{ color: '#FFFFFF' }}>
+            <Text bold className="text-xl" style={{ color: brand.onSurface }}>
               {course.title.trim().charAt(0).toUpperCase()}
             </Text>
           </View>
@@ -45,6 +46,7 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
           <Heading size="md" numberOfLines={2} className="text-typography-900">
             {course.title}
           </Heading>
+          <AudienceTag course={course} />
           {!!course.description && (
             <Text size="sm" numberOfLines={2} className="text-typography-500">
               {course.description}
@@ -71,6 +73,13 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
       </Pressable>
     </Animated.View>
   );
+}
+
+/** Zielgruppe als kleines Etikett: „Für alle“ oder die Kreise; bei Schlüsselkursen nichts. */
+export function AudienceTag({ course }: { course: Pick<CourseSummary, 'audience' | 'circles'> }) {
+  if (course.audience === 'Community') return <Tag label="Für alle" />;
+  if (course.audience === 'Circles') return <Tag label={course.circles.map((c) => c.name).join(' · ') || 'Kreise'} />;
+  return null;
 }
 
 /** Raster: 1 Spalte am Handy, 2 auf Tablets, 3 am Desktop. */

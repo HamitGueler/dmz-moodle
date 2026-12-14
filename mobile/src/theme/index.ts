@@ -64,6 +64,19 @@ export const darkPalette = {
 export type ColorMode = 'light' | 'dark';
 
 /**
+ * Markenflächen (Kopfkarten, Anmeldeseite): bleiben in beiden Modi Marineblau mit heller Schrift.
+ * Nicht über `bg-primary-500`, weil Primär im Dunkelmodus Beige ist.
+ */
+export const brand = {
+  surface: palette.primary[500],
+  onSurface: palette.typography[0],
+  accent: palette.tertiary[200],
+  muted: palette.primary[100],
+  subtle: palette.primary[200],
+  accentWash: 'rgba(239,221,179,0.16)',
+} as const;
+
+/**
  * Einzelwerte für Stellen, die keine Tailwind-Klasse annehmen (SVG-Diagramme, Spinner).
  * Abgeleitet aus `palette`; Markenfarben wie die DMZ-Webseite: Marineblau #2F404C, Schiefer #566670, Grund #FAFBF9, Beige #EFDDB3.
  */

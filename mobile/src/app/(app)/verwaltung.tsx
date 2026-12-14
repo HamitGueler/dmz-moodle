@@ -3,6 +3,8 @@ import { Redirect } from 'expo-router';
 import { KeyRound, RefreshCw, Search, ShieldCheck, UserPlus, Users } from 'lucide-react-native';
 import { ActionButton } from '../../components/buttons';
 import { Tag } from '../../components/badges';
+import { CirclesPanel } from '../../components/admin/CirclesPanel';
+import { Segmented } from '../../components/Chips';
 import { useNotify } from '../../components/feedback';
 import { SelectField, TextField } from '../../components/fields';
 import { Banner, EmptyState, Panel, Screen, SectionHeader } from '../../components/Layout';
@@ -19,6 +21,7 @@ import { errorMessage } from '../../data/api';
 import { useCommunityCode, useSetCommunityCode, useUserActions, useUsers } from '../../data/queries';
 import type { User, UserRole } from '../../data/types';
 import { roleLabel } from '../../domain/format';
+import { canAssignCircles } from '../../domain/rules';
 import { displayNameError, usernameError } from '../../domain/validation';
 import { useIsWide } from '../../theme/useLayout';
 
@@ -28,18 +31,42 @@ const roleOptions: { value: UserRole; label: string; description: string }[] = [
   { value: 'Admin', label: 'Admin', description: 'Verwaltet Konten, Rollen und alle Kurse.' },
 ];
 
-/** Verwaltung (nur Admin): Gemeinschaftscode, Konten anlegen, Rollen vergeben, sperren. */
+/**
+ * Verwaltung. Lehrkräfte: Kreise (Mitglieder zuordnen und bestätigen). Admins zusätzlich:
+ * Gemeinschaftscode, Konten anlegen, Rollen vergeben, sperren.
+ */
 export default function AdminScreen() {
+  const me = useUser();
+  const [tab, setTab] = useState<'kreise' | 'konten'>('kreise');
+  if (!canAssignCircles(me.role)) return <Redirect href="/" />;
+  const admin = me.role === 'Admin';
+  return (
+    <Screen title="Verwaltung" subtitle={admin ? 'Kreise, Konten und Zugang' : 'Kreise und Mitglieder'}>
+      {admin && (
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'kreise', label: 'Kreise' },
+            { value: 'konten', label: 'Konten' },
+          ]}
+        />
+      )}
+      {admin && tab === 'konten' ? <AccountsPanel /> : <CirclesPanel />}
+    </Screen>
+  );
+}
+
+function AccountsPanel() {
   const me = useUser();
   const wide = useIsWide();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all');
   const deferred = useDeferredValue(search.trim());
   const users = useUsers({ search: deferred || undefined, role: roleFilter === 'all' ? undefined : roleFilter });
-  if (me.role !== 'Admin') return <Redirect href="/" />;
 
   return (
-    <Screen title="Verwaltung" subtitle="Konten, Rollen und Zugang" onRefresh={() => users.refetch()} refreshing={users.isRefetching}>
+    <>
       <HStack className={wide ? 'gap-4 items-start' : 'flex-col gap-4'}>
         <VStack className="flex-1 gap-4 w-full">
           <CommunityCodeCard />
@@ -74,7 +101,7 @@ export default function AdminScreen() {
           ))}
         </Panel>
       )}
-    </Screen>
+    </>
   );
 }
 

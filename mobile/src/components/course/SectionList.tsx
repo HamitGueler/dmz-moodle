@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, FolderOpen, Layers, Pencil, Plus, Trash2 } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, Eye, EyeOff, FolderOpen, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import { ActionButton, IconButton } from '../buttons';
 import { Tag } from '../badges';
 import { ConfirmDialog, useNotify } from '../feedback';
@@ -7,10 +7,10 @@ import { TextField } from '../fields';
 import { EmptyState, Panel } from '../Layout';
 import { HStack } from '../ui/hstack';
 import { Heading } from '../ui/heading';
-import { Icon } from '../ui/icon';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
 import { FadeIn } from '../motion';
+import { MaterialList } from './MaterialList';
 import { errorMessage } from '../../data/api';
 import type { CourseDetail, Section } from '../../data/types';
 import type { useCourseActions } from '../../data/queries';
@@ -20,8 +20,8 @@ type Actions = ReturnType<typeof useCourseActions>;
 
 /**
  * Abschnitte eines Kurses. Verwaltende können anlegen, umbenennen, verschieben, ausblenden und
- * löschen; Teilnehmende sehen nur sichtbare Abschnitte. Inhalte (Material, Aufgaben, Quizze)
- * kommen in den nächsten Schritten dazu (README, Abschnitt 2).
+ * löschen; Teilnehmende sehen nur sichtbare Abschnitte. Jeder Abschnitt enthält Material
+ * (Texte, Links, Dateien); Aufgaben und Quizze folgen (README, Abschnitt 2).
  */
 export function SectionList({ course, actions }: { course: CourseDetail; actions: Actions }) {
   const editable = course.permissions.canEditContent;
@@ -76,12 +76,7 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
                     {!s.visible && <Tag label="Ausgeblendet" />}
                   </HStack>
                   {!!s.summary && <Text size="sm" className="text-typography-600">{s.summary}</Text>}
-                  <HStack className="items-center gap-2 mt-2 p-3 rounded-xl bg-background-50 border border-dashed border-outline-200">
-                    <Icon as={Layers} size="sm" className="text-typography-400" />
-                    <Text size="xs" className="text-typography-500 flex-1">
-                      {editable ? 'Material, Aufgaben und Quizze kannst du hier im nächsten Ausbauschritt hinzufügen.' : 'Noch keine Inhalte in diesem Abschnitt.'}
-                    </Text>
-                  </HStack>
+                  <MaterialList courseId={course.id} section={s} editable={editable} actions={actions} />
                 </VStack>
               </HStack>
               {editable && (
@@ -119,7 +114,7 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
       <ConfirmDialog
         isOpen={!!toDelete}
         title="Abschnitt löschen?"
-        message={`„${toDelete?.title ?? ''}“ wird mit allen Inhalten gelöscht. Das lässt sich nicht rückgängig machen.`}
+        message={`„${toDelete?.title ?? ''}“ wird mit allem Material und allen Dateien gelöscht. Das lässt sich nicht rückgängig machen.`}
         confirmLabel="Löschen"
         destructive
         onConfirm={() => toDelete && run(() => actions.deleteSection.mutateAsync(toDelete.id), 'Abschnitt gelöscht')}

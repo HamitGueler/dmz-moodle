@@ -9,7 +9,7 @@ import { Icon } from './ui/icon';
 import { Text } from './ui/text';
 import { VStack } from './ui/vstack';
 import { useIsWide } from '../theme/useLayout';
-import { layout } from '../theme';
+import { brand, layout } from '../theme';
 
 const highlights: { icon: LucideIcon; text: string }[] = [
   { icon: BookOpen, text: 'Kurse mit Material, Abschnitten und Aufgaben' },
@@ -39,28 +39,28 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
     <KeyboardAvoidingView className="flex-1 bg-background-50" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {wide ? (
         <HStack className="flex-1">
-          <VStack className="bg-primary-500 justify-between p-12" style={{ width: '44%', maxWidth: 560 }}>
+          <VStack className="justify-between p-12" style={{ width: '44%', maxWidth: 560, backgroundColor: brand.surface }}>
             <HStack className="items-center gap-3">
               <AppLogo size={56} />
               <VStack>
-                <Text bold className="text-xl" style={{ color: '#FFFFFF' }}>DMZ Moodle</Text>
-                <Text size="sm" style={{ color: '#EFDDB3' }}>Deutsches Muslimisches Zentrum</Text>
+                <Text bold className="text-xl" style={{ color: brand.onSurface }}>DMZ Moodle</Text>
+                <Text size="sm" style={{ color: brand.accent }}>Deutsches Muslimisches Zentrum</Text>
               </VStack>
             </HStack>
             <VStack className="gap-6">
-              <Heading size="3xl" style={{ color: '#FFFFFF' }}>Gemeinsam lernen.{'\n'}Wissen bewahren.</Heading>
+              <Heading size="3xl" style={{ color: brand.onSurface }}>Gemeinsam lernen.{'\n'}Wissen bewahren.</Heading>
               <VStack className="gap-4">
                 {highlights.map((h) => (
                   <HStack key={h.text} className="items-center gap-3">
-                    <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(239,221,179,0.16)', alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon as={h.icon} size="md" style={{ color: '#EFDDB3' }} />
+                    <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: brand.accentWash, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon as={h.icon} size="md" style={{ color: brand.accent }} />
                     </View>
-                    <Text style={{ color: '#E6EAEE' }}>{h.text}</Text>
+                    <Text style={{ color: brand.muted }}>{h.text}</Text>
                   </HStack>
                 ))}
               </VStack>
             </VStack>
-            <Text size="xs" style={{ color: '#A7B4BF' }}>© DMZ Berlin · Lernplattform der Gemeinschaft</Text>
+            <Text size="xs" style={{ color: brand.subtle }}>© DMZ Berlin · Lernplattform der Gemeinschaft</Text>
           </VStack>
           <ScrollView className="flex-1" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 48 }} keyboardShouldPersistTaps="handled">
             {form}
@@ -68,10 +68,10 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         </HStack>
       ) : (
         <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
-          <VStack className="bg-primary-500 items-center gap-3 px-6 pb-10 rounded-b-[32px]" style={{ paddingTop: insets.top + 32 }}>
+          <VStack className="items-center gap-3 px-6 pb-10 rounded-b-[32px]" style={{ paddingTop: insets.top + 32, backgroundColor: brand.surface }}>
             <AppLogo size={72} />
-            <Text bold className="text-xl" style={{ color: '#FFFFFF' }}>DMZ Moodle</Text>
-            <Text size="sm" style={{ color: '#EFDDB3' }}>Lernplattform des Deutschen Muslimischen Zentrums</Text>
+            <Text bold className="text-xl" style={{ color: brand.onSurface }}>DMZ Moodle</Text>
+            <Text size="sm" style={{ color: brand.accent }}>Lernplattform des Deutschen Muslimischen Zentrums</Text>
           </VStack>
           <View style={{ paddingHorizontal: layout.gutter, paddingTop: 28 }}>{form}</View>
         </ScrollView>

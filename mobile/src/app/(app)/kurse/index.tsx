@@ -48,12 +48,9 @@ export default function CoursesScreen() {
       refreshing={courses.isRefetching}
       headerRight={
         <HStack className="gap-2">
-          {wide && <ActionButton label="Kurs beitreten" icon={KeyRound} variant="secondary" onPress={() => router.push('/kurse/beitreten')} />}
-          {teacher ? (
-            <ActionButton label={wide ? 'Neuer Kurs' : 'Neu'} icon={Plus} onPress={() => router.push('/kurse/neu')} />
-          ) : (
-            !wide && <ActionButton label="Beitreten" icon={KeyRound} onPress={() => router.push('/kurse/beitreten')} />
-          )}
+          {/* Auch Lehrkräfte können selbst teilnehmen; am Handy nur ein Knopf, Beitreten steht auf der Startseite. */}
+          {(wide || !teacher) && <ActionButton label={wide ? 'Kurs beitreten' : 'Beitreten'} icon={KeyRound} variant={teacher ? 'secondary' : 'primary'} onPress={() => router.push('/kurse/beitreten')} />}
+          {teacher && <ActionButton label={wide ? 'Neuer Kurs' : 'Neu'} icon={Plus} onPress={() => router.push('/kurse/neu')} />}
         </HStack>
       }
     >

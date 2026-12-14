@@ -17,7 +17,7 @@ export function Chips<T extends string>({ options, value, onChange, label }: { o
             accessibilityRole="radio"
             accessibilityState={{ selected: active, checked: active }}
             accessibilityLabel={o.label}
-            className={`min-h-11 px-4 justify-center rounded-full border ${active ? 'bg-primary-500 border-primary-500' : 'bg-background-0 border-outline-200 data-[hover=true]:border-outline-300'} data-[focus-visible=true]:border-primary-500`}
+            className={`min-h-12 px-4 justify-center rounded-full border ${active ? 'bg-primary-500 border-primary-500' : 'bg-background-0 border-outline-200 data-[hover=true]:border-outline-300'} data-[focus-visible=true]:border-primary-500`}
           >
             <Text size="sm" className={active ? 'text-typography-0 font-semibold' : 'text-typography-700 font-medium'}>
               {o.label}

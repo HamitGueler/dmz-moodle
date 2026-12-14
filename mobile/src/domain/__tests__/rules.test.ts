@@ -45,4 +45,32 @@ describe('Kursregeln', () => {
     expect(rules.canSelfEnroll('Published')).toBe(true);
     expect(rules.canSelfEnroll('Draft')).toBe(false);
   });
+
+  it.each([
+    ['Enrolled', 'Confirmed', true, false],
+    ['Community', 'None', false, true],
+    ['Circles', 'Confirmed', true, true],
+    ['Circles', 'Pending', true, false],
+    ['Circles', 'Confirmed', false, false],
+  ] as const)('Zielgruppe %s/%s/Kreis passt %s → %s', (audience, status, match, expected) => expect(rules.reaches(audience, status, match)).toBe(expected));
+
+  it.each([
+    ['Published', true],
+    ['Draft', false],
+    ['Archived', false],
+  ] as const)('über Zielgruppe sichtbar bei %s: %s', (status, expected) => expect(rules.canView('Student', null, status, true)).toBe(expected));
+
+  it.each([
+    ['Teacher', 'Teacher', true],
+    ['Teacher', null, false],
+    ['Student', 'Teacher', false],
+    ['Admin', null, true],
+  ] as const)('kopieren: %s/%s → %s', (role, member, expected) => expect(rules.canCopy(role, member)).toBe(expected));
+
+  it('Kreise verwaltet nur Admin, zuordnen auch Lehrkraft', () => {
+    expect(rules.canManageCircles('Admin')).toBe(true);
+    expect(rules.canManageCircles('Teacher')).toBe(false);
+    expect(rules.canAssignCircles('Teacher')).toBe(true);
+    expect(rules.canAssignCircles('Student')).toBe(false);
+  });
 });

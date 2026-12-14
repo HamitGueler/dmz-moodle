@@ -19,7 +19,7 @@ export default function EditCourseScreen() {
         <ErrorState error={course.error} onRetry={() => course.refetch()} />
       ) : (
         <CourseForm
-          initial={{ title: course.data.title, description: course.data.description }}
+          initial={{ title: course.data.title, description: course.data.description, audience: course.data.audience, circleIds: course.data.circles.map((c) => c.id) }}
           submitLabel="Speichern"
           onCancel={back}
           onSubmit={async (input) => {

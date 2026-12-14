@@ -50,7 +50,7 @@ export function IconButton({ icon, label, onPress, disabled, tone = 'neutral' }:
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
-      className={`w-11 h-11 items-center justify-center rounded-full data-[hover=true]:bg-secondary-100 data-[active=true]:bg-secondary-200 ${disabled ? 'opacity-40' : ''}`}
+      className={`w-12 h-12 items-center justify-center rounded-full data-[hover=true]:bg-secondary-100 data-[active=true]:bg-secondary-200 ${disabled ? 'opacity-40' : ''}`}
     >
       <Icon as={icon} size="md" className={tone === 'danger' ? 'text-error-600' : 'text-typography-600'} />
     </Pressable>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView } from 'react-native';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, CircleAlert, CircleCheck, FlaskConical, Info, LucideIcon, TriangleAlert } from 'lucide-react-native';
 import { Alert, AlertIcon, AlertText } from './ui/alert';
@@ -94,11 +94,11 @@ export function Screen({ title, subtitle, onBack, headerRight, footer, children,
 }
 
 /** Weiße Karte mit Rahmen; mit onPress als ganze Fläche antippbar. */
-export function Panel({ children, onPress, className, accessibilityLabel }: { children: React.ReactNode; onPress?: () => void; className?: string; accessibilityLabel?: string }) {
+export function Panel({ children, onPress, className, accessibilityLabel, style }: { children: React.ReactNode; onPress?: () => void; className?: string; accessibilityLabel?: string; style?: StyleProp<ViewStyle> }) {
   const base = `bg-background-0 border border-outline-200 rounded-2xl p-4 gap-2 ${className ?? ''}`;
-  if (!onPress) return <Card className={base}>{children}</Card>;
+  if (!onPress) return <Card className={base} style={style}>{children}</Card>;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} className={`${base} data-[hover=true]:border-outline-300 data-[active=true]:bg-secondary-50 data-[active=true]:border-outline-300 data-[focus-visible=true]:border-primary-500`}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} style={style} className={`${base} data-[hover=true]:border-outline-300 data-[active=true]:bg-secondary-50 data-[active=true]:border-outline-300 data-[focus-visible=true]:border-primary-500`}>
       {children}
     </Pressable>
   );

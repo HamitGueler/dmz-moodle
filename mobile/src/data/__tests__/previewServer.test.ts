@@ -130,4 +130,69 @@ describe('Vorschau-Server', () => {
     await expect(student.course(course.id)).rejects.toMatchObject({ status: 404 });
     await expect(student.removeMember(course.id, me)).resolves.toBeUndefined();
   });
+
+  it('Kreiskurse sieht nur das bestätigte Kreismitglied, Gemeinschaftskurse alle', async () => {
+    const anonymous = new ApiClient('https://vorschau.dmz-moodle.invalid', () => null, () => undefined, previewFetch);
+    const circles = await anonymous.circles();
+    const sisters = circles.find((c) => c.name === 'Schwesternkreis')!;
+    const brothers = circles.find((c) => c.name === 'Brüderkreis')!;
+
+    const student = await as('schueler');
+    const titles = (await student.courses()).items.map((c) => c.title);
+    expect(titles).toEqual(expect.arrayContaining(['Die Krone der Braut', 'Tajwid für Anfänger']));
+    expect(titles).not.toContain('Usul al-Fiqh');
+
+    // Neu registriert mit Kreiswahl: erst nach Bestätigung sichtbar.
+    let token: string | null = null;
+    const fresh = new ApiClient('https://vorschau.dmz-moodle.invalid', () => token, () => undefined, previewFetch);
+    const reg = await fresh.register({ username: 'neue.schwester', displayName: 'Neue Schwester', password: 'lang-genug-1', communityCode: PREVIEW_COMMUNITY_CODE, circleId: sisters.id });
+    token = reg.token;
+    expect(reg.user.circleStatus).toBe('Pending');
+    expect((await fresh.courses()).items.map((c) => c.title)).not.toContain('Die Krone der Braut');
+
+    const teacher = await as('lehrer');
+    await teacher.confirmCircleMember(sisters.id, reg.user.id);
+    expect((await fresh.courses()).items.map((c) => c.title)).toContain('Die Krone der Braut');
+
+    // Lehrkraft darf zuordnen, aber keine Kreise anlegen.
+    await expect(teacher.createCircle({ name: 'Neuer Kreis' })).rejects.toMatchObject({ status: 403 });
+    await teacher.assignCircle(brothers.id, 'neue.schwester');
+    expect((await fresh.courses()).items.map((c) => c.title)).toContain('Usul al-Fiqh');
+  });
+
+  it('Kurs kopieren ergibt Entwurf mit Abschnitten und Material für anderen Kreis', async () => {
+    const teacher = await as('lehrer');
+    const circles = await teacher.circles();
+    const brothers = circles.find((c) => c.name === 'Brüderkreis')!;
+    const crown = (await teacher.courses()).items.find((c) => c.title === 'Die Krone der Braut')!;
+    const copy = await teacher.copyCourse(crown.id, { audience: 'Circles', circleIds: [brothers.id] });
+    expect(copy.title).toBe('Die Krone der Braut (Kopie)');
+    expect(copy.status).toBe('Draft');
+    expect(copy.circles.map((c) => c.id)).toEqual([brothers.id]);
+    expect(copy.sections[0]!.materials).toHaveLength(1);
+    await expect(teacher.copyCourse(crown.id, { audience: 'Circles', circleIds: [] })).rejects.toMatchObject({ status: 400 });
+    const student = await as('schueler');
+    await expect(student.copyCourse(crown.id, {})).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('Material: Markdown, Link und Datei; Schüler lesen nur', async () => {
+    const teacher = await as('lehrer');
+    const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;
+    const detail = await teacher.course(tajwid.id);
+    const sectionId = detail.sections[2]!.id;
+    const text = await teacher.addMaterial(tajwid.id, sectionId, { kind: 'Text', title: 'Regeln', body: '**Izhar** vor Kehllauten' });
+    await expect(teacher.addMaterial(tajwid.id, sectionId, { kind: 'Link', title: 'Böse', url: 'javascript:alert(1)' })).rejects.toMatchObject({ status: 400 });
+    const upload = await teacher.uploadMaterial(tajwid.id, sectionId, { name: 'Übung.pdf', size: 3, file: new Blob(['abc'], { type: 'application/pdf' }) });
+    expect(upload).toMatchObject({ kind: 'File', title: 'Übung', contentType: 'application/pdf', size: 3 });
+    await expect(teacher.uploadMaterial(tajwid.id, sectionId, { name: 'virus.exe', size: 3, file: new Blob(['abc']) })).rejects.toMatchObject({ status: 400 });
+    await teacher.updateMaterial(tajwid.id, sectionId, text.id, { title: 'Regeln neu', body: 'Neu' }, text.version);
+    await expect(teacher.updateMaterial(tajwid.id, sectionId, text.id, { title: 'Alt', body: 'Alt' }, text.version)).rejects.toMatchObject({ status: 409 });
+
+    const student = await as('schueler');
+    const view = await student.course(tajwid.id);
+    expect(view.sections.find((s) => s.id === sectionId)!.materials.map((m) => m.title)).toEqual(['Regeln neu', 'Übung']);
+    await expect(student.addMaterial(tajwid.id, sectionId, { kind: 'Text', title: 'x', body: 'x' })).rejects.toMatchObject({ status: 403 });
+    const link = await student.fileLink(tajwid.id, sectionId, upload.id);
+    expect(link.url).toBeTruthy();
+  });
 });

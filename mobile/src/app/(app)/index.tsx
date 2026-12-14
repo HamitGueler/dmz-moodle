@@ -1,6 +1,6 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { ArrowRight, BookOpen, CalendarClock, KeyRound, Plus } from 'lucide-react-native';
+import { ArrowRight, BookOpen, CalendarClock, Globe2, KeyRound, Plus, UsersRound } from 'lucide-react-native';
 import { View } from 'react-native';
 import { ActionButton } from '../../components/buttons';
 import { CourseCard, CourseGrid } from '../../components/CourseCard';
@@ -15,20 +15,27 @@ import { VStack } from '../../components/ui/vstack';
 import { FadeIn } from '../../components/motion';
 import { useUser } from '../../auth/session';
 import { isPreview } from '../../data/config';
-import { useCourses } from '../../data/queries';
+import { useCircles, useCourses } from '../../data/queries';
+import type { CourseSummary } from '../../data/types';
 import { courseAccent, greeting, roleLabel } from '../../domain/format';
 import { canCreateCourse } from '../../domain/rules';
+import { brand } from '../../theme';
 import { useColumns } from '../../theme/useColumns';
 
-/** Startseite: Begrüßung, „Weiter lernen“, eigene Kurse und (ab Schritt 3) anstehende Fristen. */
+/**
+ * Startseite. Schüler: „Weiter lernen“, Kurse des eigenen Kreises, Kurse für alle und Kurse mit
+ * Schlüssel, dazu „Kurs beitreten“. Lehrkräfte und Admins: eigene Kurse und „Neuer Kurs“.
+ */
 export default function HomeScreen() {
   const user = useUser();
   const router = useRouter();
-  const columns = useColumns();
   const courses = useCourses();
-  const active = courses.data?.items.filter((c) => c.status !== 'Archived') ?? [];
-  const latest = active.find((c) => c.status === 'Published') ?? active[0];
+  const circles = useCircles();
   const teacher = canCreateCourse(user.role);
+  const active = (courses.data?.items ?? []).filter((c) => c.status !== 'Archived');
+  const mine = teacher ? active.filter((c) => c.myRole === 'Teacher') : active;
+  const latest = mine.find((c) => c.status === 'Published') ?? mine[0];
+  const circleName = circles.data?.find((c) => c.id === user.circleId)?.name;
 
   return (
     <Screen
@@ -47,7 +54,18 @@ export default function HomeScreen() {
           Diese Version läuft ohne Server. Änderungen bleiben nur auf diesem Gerät.
         </Banner>
       )}
+      {!teacher && user.circleStatus === 'None' && (
+        <Banner tone="info" title="Wähle deinen Kreis">
+          Im Profil kannst du angeben, zu welchem Kreis du gehörst. Danach siehst du die Kurse deines Kreises.
+        </Banner>
+      )}
+      {!teacher && user.circleStatus === 'Pending' && (
+        <Banner tone="info" title="Kreis wartet auf Bestätigung">
+          {`Sobald eine Lehrkraft dich für ${circleName ?? 'deinen Kreis'} bestätigt, erscheinen hier dessen Kurse.`}
+        </Banner>
+      )}
 
+      {/* Rollen schließen sich nicht aus: auch Lehrkräfte nehmen selbst an Kursen teil. */}
       <HStack className="gap-3 flex-wrap">
         {teacher && <ActionButton label="Neuer Kurs" icon={Plus} onPress={() => router.push('/kurse/neu')} />}
         <ActionButton label="Kurs beitreten" icon={KeyRound} variant={teacher ? 'secondary' : 'primary'} onPress={() => router.push('/kurse/beitreten')} />
@@ -59,46 +77,22 @@ export default function HomeScreen() {
         <ErrorState error={courses.error} onRetry={() => courses.refetch()} />
       ) : (
         <>
-          {latest && (
-            <FadeIn>
-              <Panel onPress={() => router.push(`/kurse/${latest.id}`)} accessibilityLabel={`Weiter: ${latest.title}`} className="bg-primary-500 border-primary-500 p-5">
-                <HStack className="items-center gap-4">
-                  <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: courseAccent(latest.id), borderWidth: 2, borderColor: '#EFDDB3', alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon as={BookOpen} size="xl" style={{ color: '#EFDDB3' }} />
-                  </View>
-                  <VStack className="flex-1 gap-0.5">
-                    <Text size="xs" bold style={{ color: '#EFDDB3' }}>
-                      {latest.myRole === 'Teacher' ? 'ZULETZT BEARBEITET' : 'WEITER LERNEN'}
-                    </Text>
-                    <Heading size="lg" numberOfLines={2} style={{ color: '#FFFFFF' }}>
-                      {latest.title}
-                    </Heading>
-                    <Text size="sm" numberOfLines={1} style={{ color: '#CDD5DC' }}>
-                      {latest.teachers.join(', ')}
-                    </Text>
-                  </VStack>
-                  <Icon as={ArrowRight} size="lg" style={{ color: '#EFDDB3' }} />
-                </HStack>
-              </Panel>
-            </FadeIn>
-          )}
-
-          <SectionHeader title="Meine Kurse" actionLabel={active.length > 0 ? 'Alle anzeigen' : undefined} onAction={() => router.push('/kurse')} />
-          {active.length === 0 ? (
-            <EmptyState
-              icon={BookOpen}
-              title={teacher ? 'Noch keine Kurse' : 'Noch in keinem Kurs'}
-              text={teacher ? 'Lege deinen ersten Kurs an. Er startet als Entwurf und ist erst nach dem Veröffentlichen sichtbar.' : 'Gib den Kursschlüssel ein, den du von deiner Lehrkraft bekommen hast.'}
+          {latest && <ContinueCard course={latest} teacher={teacher} onPress={() => router.push(`/kurse/${latest.id}`)} />}
+          {teacher && (
+            <CourseSection
+              title="Kurse, die ich leite"
+              courses={mine}
+              onOpen={(id) => router.push(`/kurse/${id}`)}
+              onAll={() => router.push('/kurse')}
+              empty={<EmptyState icon={BookOpen} title="Noch keine Kurse" text="Lege deinen ersten Kurs an. Er startet als Entwurf und ist erst nach dem Veröffentlichen sichtbar." />}
             />
-          ) : (
-            <CourseGrid columns={columns}>
-              {active.slice(0, columns * 2).map((c, i) => (
-                <FadeIn key={c.id} index={i} style={{ flex: 1 }}>
-                  <CourseCard course={c} onPress={() => router.push(`/kurse/${c.id}`)} />
-                </FadeIn>
-              ))}
-            </CourseGrid>
           )}
+          <StudentSections
+            courses={teacher ? active.filter((c) => c.myRole !== 'Teacher') : active}
+            circleName={user.circleStatus === 'Confirmed' ? circleName : undefined}
+            onOpen={(id) => router.push(`/kurse/${id}`)}
+            quiet={teacher}
+          />
 
           <SectionHeader title="Anstehende Fristen" />
           <Panel>
@@ -112,5 +106,89 @@ export default function HomeScreen() {
         </>
       )}
     </Screen>
+  );
+}
+
+/** Kopfkarte „Weiter lernen“: immer Marineblau, auch im Dunkelmodus. */
+function ContinueCard({ course, teacher, onPress }: { course: CourseSummary; teacher: boolean; onPress: () => void }) {
+  return (
+    <FadeIn>
+      <Panel onPress={onPress} accessibilityLabel={`Weiter: ${course.title}`} className="p-5" style={{ backgroundColor: brand.surface, borderColor: brand.surface }}>
+        <HStack className="items-center gap-4">
+          <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: courseAccent(course.id), borderWidth: 2, borderColor: brand.accent, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon as={BookOpen} size="xl" style={{ color: brand.accent }} />
+          </View>
+          <VStack className="flex-1 gap-0.5">
+            <Text size="xs" bold style={{ color: brand.accent }}>
+              {teacher ? 'ZULETZT BEARBEITET' : 'WEITER LERNEN'}
+            </Text>
+            <Heading size="lg" numberOfLines={2} style={{ color: brand.onSurface }}>
+              {course.title}
+            </Heading>
+            <Text size="sm" numberOfLines={1} style={{ color: brand.muted }}>
+              {course.teachers.join(', ')}
+            </Text>
+          </VStack>
+          <Icon as={ArrowRight} size="lg" style={{ color: brand.accent }} />
+        </HStack>
+      </Panel>
+    </FadeIn>
+  );
+}
+
+function CourseSection({ title, courses, onOpen, onAll, empty }: { title: string; courses: CourseSummary[]; onOpen: (id: string) => void; onAll?: () => void; empty?: React.ReactNode }) {
+  const columns = useColumns();
+  if (courses.length === 0 && !empty) return null;
+  return (
+    <>
+      <SectionHeader title={title} actionLabel={onAll && courses.length > columns * 2 ? 'Alle anzeigen' : undefined} onAction={onAll} />
+      {courses.length === 0 ? (
+        empty
+      ) : (
+        <CourseGrid columns={columns}>
+          {courses.slice(0, columns * 2).map((c, i) => (
+            <FadeIn key={c.id} index={i} style={{ flex: 1 }}>
+              <CourseCard course={c} onPress={() => onOpen(c.id)} />
+            </FadeIn>
+          ))}
+        </CourseGrid>
+      )}
+    </>
+  );
+}
+
+/** Schüler: Kurse nach Herkunft getrennt (eigener Kreis, ganze Gemeinschaft, per Schlüssel). */
+/** quiet: für Lehrkräfte ohne Leer-Hinweise, weil das Lernen dort Nebensache ist. */
+function StudentSections({ courses, circleName, onOpen, quiet }: { courses: CourseSummary[]; circleName?: string; onOpen: (id: string) => void; quiet?: boolean }) {
+  const circle = courses.filter((c) => c.audience === 'Circles');
+  const community = courses.filter((c) => c.audience === 'Community');
+  const enrolled = courses.filter((c) => c.audience === 'Enrolled');
+  if (quiet)
+    return (
+      <>
+        <CourseSection title={circleName ? `Mein Kreis: ${circleName}` : 'Mein Kreis'} courses={circle} onOpen={onOpen} />
+        <CourseSection title="Für alle" courses={community} onOpen={onOpen} />
+        <CourseSection title="Ich nehme teil" courses={enrolled} onOpen={onOpen} />
+      </>
+    );
+  if (courses.length === 0)
+    return <EmptyState icon={BookOpen} title="Noch keine Kurse" text="Sobald dein Kreis bestätigt ist, erscheinen hier seine Kurse. Für andere Kurse gib den Kursschlüssel deiner Lehrkraft ein." />;
+  return (
+    <>
+      <CourseSection title={circleName ? `Mein Kreis: ${circleName}` : 'Mein Kreis'} courses={circle} onOpen={onOpen} empty={circleName ? <EmptyHint icon={UsersRound} text="Für deinen Kreis gibt es gerade keine Kurse." /> : undefined} />
+      <CourseSection title="Für alle" courses={community} onOpen={onOpen} empty={<EmptyHint icon={Globe2} text="Gerade gibt es keine Kurse für die ganze Gemeinschaft." />} />
+      <CourseSection title="Mit Kursschlüssel" courses={enrolled} onOpen={onOpen} />
+    </>
+  );
+}
+
+function EmptyHint({ icon, text }: { icon: typeof BookOpen; text: string }) {
+  return (
+    <Panel>
+      <HStack className="items-center gap-3">
+        <Icon as={icon} size="lg" className="text-secondary-900" />
+        <Text size="sm" className="flex-1 text-typography-500">{text}</Text>
+      </HStack>
+    </Panel>
   );
 }

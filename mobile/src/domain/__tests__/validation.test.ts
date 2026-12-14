@@ -30,4 +30,25 @@ describe('Eingaberegeln', () => {
     expect(v.formatEnrollmentKey('K7QM4XPA')).toBe('K7QM-4XPA');
     expect(v.formatEnrollmentKey('ABC')).toBe('ABC');
   });
+
+  it('Links nur mit http(s)', () => {
+    expect(v.urlError('https://example.org')).toBeUndefined();
+    expect(v.urlError('javascript:alert(1)')).toBeDefined();
+    expect(v.urlError('kein link')).toBeDefined();
+  });
+
+  it('Dateitypen und Größe wie im Backend', () => {
+    expect(v.contentTypeFor('Skript.PDF')).toBe('application/pdf');
+    expect(v.contentTypeFor('seite.html')).toBeUndefined();
+    expect(v.contentTypeFor('bild.svg')).toBeUndefined();
+    expect(v.fileError('film.mp4', v.limits.fileMaxBytes + 1)).toBeDefined();
+    expect(v.fileError('vortrag.mp3', 1000)).toBeUndefined();
+  });
+
+  it('Kreisname und Material', () => {
+    expect(v.circleNameError('A')).toBeDefined();
+    expect(v.circleNameError('Brüderkreis')).toBeUndefined();
+    expect(v.materialTitleError(' ')).toBeDefined();
+    expect(v.materialBodyError('Text')).toBeUndefined();
+  });
 });

@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "DMZ Moodle",
+    "slug": "dmz-moodle",
+    "scheme": "dmzmoodle",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "android": {
+      "package": "de.dmz.moodle",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2F404C"
+      },
+      "userInterfaceStyle": "automatic",
+      "edgeToEdgeEnabled": true
+    },
+    "ios": {
+      "bundleIdentifier": "de.dmz.moodle",
+      "supportsTablet": true,
+      "userInterfaceStyle": "automatic"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "name": "DMZ Moodle",
+      "shortName": "DMZ Moodle",
+      "lang": "de",
+      "themeColor": "#2F404C",
+      "backgroundColor": "#FAFBF9"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-web-browser",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#2F404C"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

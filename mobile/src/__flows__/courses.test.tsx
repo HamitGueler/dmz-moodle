@@ -1,0 +1,72 @@
+import { screen, waitFor } from '@testing-library/react-native';
+import { loginAs, press, pressLabel, pressLast, startApp, type } from './helpers';
+
+jest.setTimeout(30000);
+
+describe('Kurse als Lehrkraft und Schüler·in', () => {
+  it('Lehrkraft legt einen Kurs an, ergänzt einen Abschnitt und veröffentlicht ihn', async () => {
+    await startApp();
+    await loginAs('lehrer');
+    await screen.findByText(/, Ustadh Yusuf$/);
+
+    await pressLabel('Neuer Kurs');
+    await screen.findByText(/starten als Entwurf/);
+    await type('Kurstitel', 'Fiqh der Reinheit');
+    await type('Beschreibung', 'Wudu, Ghusl und Tayammum');
+    await pressLabel('Kurs anlegen');
+
+    await screen.findAllByText('Fiqh der Reinheit');
+    expect(await screen.findByText('Entwurf: nur für die Kursleitung sichtbar.')).toBeTruthy();
+    expect(screen.getByText('Allgemeines')).toBeTruthy();
+
+    await pressLabel('Abschnitt hinzufügen');
+    await type('Titel des Abschnitts', 'Woche 1: Wudu');
+    await pressLabel('Speichern');
+    await screen.findByText('Woche 1: Wudu');
+
+    await pressLabel('Veröffentlichen');
+    await screen.findByText('Kurs veröffentlichen?');
+    await pressLast('Veröffentlichen');
+    await waitFor(() => expect(screen.queryByText('Entwurf: nur für die Kursleitung sichtbar.')).toBeNull());
+    expect(screen.getAllByText('Veröffentlicht').length).toBeGreaterThan(0);
+  });
+
+  it('Ungültiger Titel zeigt sofort eine verständliche Meldung', async () => {
+    await startApp();
+    await loginAs('lehrer');
+    await pressLabel('Neuer Kurs');
+    await type('Kurstitel', 'A');
+    await pressLabel('Kurs anlegen');
+    expect(await screen.findByText('Der Kurstitel braucht mindestens 3 Zeichen.')).toBeTruthy();
+  });
+
+  it('Schüler·in tritt per Kursschlüssel bei und sieht nur die Kursleitung', async () => {
+    await startApp();
+    await loginAs('schueler');
+    await screen.findByText('Tajwid für Anfänger');
+    expect(screen.queryByLabelText('Neuer Kurs')).toBeNull();
+    expect(screen.queryByLabelText('Verwaltung')).toBeNull();
+
+    await pressLabel('Kurs beitreten');
+    await type('Kursschlüssel', 'falsch12');
+    await pressLabel('Beitreten');
+    expect(await screen.findByText(/keinen offenen Kurs/)).toBeTruthy();
+
+    // Sira ist veröffentlicht und Amina noch nicht eingeschrieben; Klein- und Bindestrich werden normalisiert.
+    await type('Kursschlüssel', 's1ra-7mka');
+    await pressLabel('Beitreten');
+    await screen.findAllByText(/Sira/);
+    await press(/^Teilnehmende$/);
+    await screen.findByText('Aus Datenschutzgründen siehst du nur die Kursleitung.');
+    expect(screen.getAllByText(/Ustadh Yusuf/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Amina/)).toBeNull();
+  });
+
+  it('Admin sieht die Verwaltung, Schüler·innen nicht', async () => {
+    await startApp();
+    await loginAs('admin');
+    await pressLabel('Verwaltung');
+    await screen.findByText('Gemeinschaftscode');
+    expect(await screen.findByText('1234')).toBeTruthy();
+  });
+});

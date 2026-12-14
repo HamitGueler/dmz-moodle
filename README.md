@@ -43,10 +43,15 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | --- | --- |
 | Konten und Rollen Admin, Lehrkraft, Schüler·in; Registrierung mit Gemeinschaftscode | ✅ |
 | Kurse anlegen, bearbeiten, veröffentlichen, archivieren, löschen; Abschnitte (Themen/Wochen) | ✅ |
-| Einschreibung per Kursschlüssel oder durch die Lehrkraft; Kurs verlassen | ✅ (Link folgt) |
-| Material: Dateien, Text, Links | ○ |
+| Einschreibung per Kursschlüssel oder durch die Lehrkraft (mit Namensvorschlägen); Kurs verlassen; „Kurs beitreten“ für alle Rollen | ✅ (Link folgt) |
+| Kreise (z. B. Brüderkreis, Schwesternkreis) und Zielgruppe je Kurs: nur Kursschlüssel, ganze Gemeinschaft oder bestimmte Kreise | ✅ |
+| Kurs kopieren (z. B. gleicher Kurs für mehrere Kreise), mit Material und Quizzen ohne Abgaben | ✅ |
+| Kursbanner: Farbe aus der Palette oder eigenes Bild | ✅ |
+| Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
+| Quizze je Abschnitt: Single Choice, Multiple Choice, Wahr/Falsch, Textaufgabe; Pflicht oder freiwillig; mit oder ohne Frist; automatische und manuelle Bewertung | ✅ |
+| Quizfragen Lückentext und Zuordnung | ○ |
 | Aufgaben mit Frist, Datei- oder Textabgabe, Note und Feedback | ○ |
-| Quizze: Multiple Choice, Wahr/Falsch, Lückentext, Zuordnung, Freitext (manuell bewertet) | ○ |
+| Fehlerprotokoll für Admins (wie DMZ Finanzen) | ✅ |
 | Abschlussprüfungen: Zeitlimit, Versuche, Fragenpool, Zufallsreihenfolge | ○ |
 | Bewertung automatisch und manuell, Notenbuch, Fortschritt | ○ |
 | Mitteilungen im Kurs und Push-Benachrichtigungen | ○ |
@@ -83,7 +88,9 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
 - **Gefährliche Aktionen** (Löschen, Archivieren, Abmelden, Austragen) immer mit Bestätigung, die
   sagt, was passiert.
 - **Formulare:** Prüfung sofort beim Absenden mit deutscher Meldung am Feld; Auswahlfelder immer
-  als `Select` (ComboBox), keine Radiobutton-Listen.
+  als `Select` (ComboBox), keine Radiobutton-Listen. Ausnahme: Antworten in Quizzen (eine oder
+  mehrere Optionen wählen) sind Auswahlzeilen mit Radio- bzw. Checkbox-Verhalten, weil sie die Antwort
+  selbst sind und kein Formularfeld; die Farbwahl des Banners zeigt Farbfelder.
 - **Barrierefreiheit:** Touch-Ziele mindestens 48 dp, Accessibility-Labels an allen Bedienelementen,
   Rollen (`tab`, `button`, `header`), ausreichender Kontrast in Hell und Dunkel.
 - **Dunkelmodus:** System, Hell oder Dunkel, wählbar im Profil.
@@ -96,8 +103,8 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
 | Plattformrolle | Darf |
 | --- | --- |
 | **Admin** | alles; Konten anlegen, Rollen ändern, sperren, Passwort zurücksetzen; Gemeinschaftscode ändern |
-| **Lehrkraft** | Kurse anlegen; eigene Kurse verwalten (Kursrolle Lehrkraft) |
-| **Schüler·in** | eingeschriebenen, nicht im Entwurf befindlichen Kursen folgen; per Schlüssel beitreten |
+| **Lehrkraft** | Kurse anlegen; eigene Kurse verwalten (Kursrolle Lehrkraft); Kreismitglieder zuordnen und bestätigen; selbst anderen Kursen beitreten (Lehrende lernen auch) |
+| **Schüler·in** | eingeschriebenen, nicht im Entwurf befindlichen Kursen folgen; Kurse des eigenen Kreises und für alle sehen; per Schlüssel beitreten |
 
 Zusätzlich hat jedes Mitglied eines Kurses eine **Kursrolle** (Lehrkraft oder Teilnehmende·r).
 Wer einen Kurs anlegt, ist dort Lehrkraft. Schüler·innen können keine Kursrolle Lehrkraft haben.
@@ -119,6 +126,14 @@ Wer einen Kurs anlegt, ist dort Lehrkraft. Schüler·innen können keine Kursrol
 | `Course` | Id, Title, Description, Status (Draft/Published/Archived), EnrollmentKey, Version (ETag) |
 | `CourseMember` | CourseId, UserId, Role (Teacher/Student), JoinedAt |
 | `Section` | Id, CourseId, Title, Summary, Position, Visible, Version |
+| `Circle` | Id, Name (eindeutig), Description, Position; `User.CircleId` + `CircleStatus` (None/Pending/Confirmed) |
+| `CourseCircle` | CourseId, CircleId (Zielgruppe „bestimmte Kreise“); `Course.Audience` = Enrolled/Community/Circles |
+| `Course` (Banner) | BannerColor (Palette oder null = automatisch), BannerImageKey + BannerImageType (beide gesetzt oder beide leer) |
+| `Material` | Id, SectionId, Kind (Text/Link/File), Title, Body (Markdown), Url, StorageKey, FileName, ContentType, Size, Position, Version |
+| `Quiz` | Id, SectionId, Title, Description, Required, DueAt, Visible, Position, Version |
+| `QuizQuestion` / `QuizOption` | Kind (SingleChoice/MultipleChoice/TrueFalse/Text), Prompt, Points (0–100), SampleAnswer; Optionen mit IsCorrect |
+| `QuizSubmission` / `QuizAnswer` | eine Abgabe je Person und Quiz (eindeutig), Status AwaitingReview/Graded, Score, MaxScore; Antworten mit gewählten Optionen, Text, Punkten |
+| `ClientError` | Fehlerprotokoll: Zeit, Konto, Rolle, Quelle, Name, Meldung, Stack, Aktion, HTTP-Status, Plattform, Version |
 | `Setting` | Key, Value (z. B. Gemeinschaftscode) |
 | `AuditEntry` | wer hat wann was geändert (Konten, Kurse, Mitglieder) |
 
@@ -140,6 +155,25 @@ im verbundenen Modus entscheidet nur das Backend):
   Teilnehmenden herabgestuft werden, auch nicht über einen Rollenwechsel in der Verwaltung.
 - **Austreten** geht immer, auch wenn der Kurs inzwischen wieder ein Entwurf ist.
 - **Abschnitte:** unsichtbare Abschnitte sehen nur Verwaltende.
+- **Kreise:** Admins legen Kreise an. Ein Konto ist in höchstens einem Kreis. Wer seinen Kreis selbst
+  wählt (Registrierung, Profil), ist „wartet auf Bestätigung“, bis eine Lehrkraft oder ein Admin
+  bestätigt. Gemeinschaftskurse sehen alle; Kreiskurse nur bestätigte Mitglieder eines der Kreise
+  (jeweils nur veröffentlicht, ohne Schlüssel).
+- **Kurs kopieren:** nur, wer den Kurs verwaltet und Kurse anlegen darf; die Kopie ist ein Entwurf ohne
+  Teilnehmende und Schlüssel, mit Abschnitten, Material, Dateien, Banner und Quizzen (ohne Abgaben).
+- **Kursbanner:** ändern darf, wer Inhalte bearbeiten darf; Farben nur aus der Palette (alle mit weißer
+  Schrift lesbar), Bilder PNG/JPEG/WebP bis 5 MB, ausgeliefert nur über signierte Adressen.
+- **Quizze:** anlegen, ändern, löschen nur mit Bearbeitungsrecht; unsichtbare Quizze sehen nur
+  Verwaltende. Teilnehmende geben **einmal** ab, nur im veröffentlichten Kurs und vor der Frist; die
+  Kursleitung gibt nicht ab. Lösungen und Musterlösungen sehen Teilnehmende erst nach ihrer Abgabe.
+  Auswahlfragen werden automatisch bewertet (volle Punkte nur bei genau den richtigen Optionen,
+  sonst 0), Textaufgaben bewertet die Kursleitung (0 bis Punkte der Frage; leere Antwort = 0). Nach
+  der ersten Abgabe sind die Fragen fest; Titel, Hinweis, Pflicht, Frist und Sichtbarkeit bleiben änderbar.
+- **Teilnehmer-Vorschläge:** nur Lehrkräfte und Admins, nur aktive Konten, höchstens 10 Treffer mit
+  Name und Benutzername (Treffer am Wortanfang zuerst).
+- **Fehlerprotokoll:** jedes angemeldete Konto meldet technische Fehler (1–20 je Anfrage, Rate-Limit
+  je Konto); der Server bereinigt Tokens und Dateipfade, Konto und Rolle kommen aus dem Token. Lesen
+  und Leeren nur Admins. Aufbewahrung 30 Tage bzw. höchstens 2000 Einträge.
 - **Grenzen:** Benutzername 3–32, Passwort 10–128, Anzeigename ≤ 80, Kurstitel 3–120,
   Beschreibung ≤ 4000, Abschnittstitel ≤ 120, Zusammenfassung ≤ 2000 Zeichen.
 - **Gleichzeitige Änderungen:** jede änderbare Entität hat eine Version; Änderungen senden sie als
@@ -193,9 +227,16 @@ Health: `/health/live`, `/health/ready` (mit Datenbank).
 | Kurse | `GET/POST /courses`, `GET/PUT/DELETE /courses/{id}`, `POST /courses/{id}/status` |
 | Einschreibung | `POST/DELETE /courses/{id}/enrollment-key`, `GET/POST /courses/{id}/members`, `DELETE /courses/{id}/members/{userId}`, `POST /enrollments` |
 | Abschnitte | `POST /courses/{id}/sections`, `PUT /courses/{id}/sections/order`, `PUT/DELETE /courses/{id}/sections/{sectionId}` |
+| Kreise | `GET /circles`, `GET /circles/overview`, `POST/PUT/DELETE /circles[/{id}]`, `GET/POST /circles/{id}/members`, `POST /circles/{id}/members/{userId}/confirm`, `DELETE /circles/{id}/members/{userId}`, `PUT /me/circle` |
+| Kurs kopieren | `POST /courses/{id}/copy` |
+| Material | `POST /courses/{id}/sections/{sectionId}/materials`, `POST …/materials/files` (multipart), `PUT …/materials/order`, `PUT/DELETE …/materials/{materialId}`, `GET …/materials/{materialId}/link`, `GET /files/{materialId}?exp&sig` |
+| Kursbanner | `PUT /courses/{id}/banner`, `POST/DELETE /courses/{id}/banner/image`, `GET /banners/{courseId}?exp&sig` |
+| Quizze | `POST /courses/{id}/sections/{sectionId}/quizzes`, `GET/PUT/DELETE /courses/{id}/quizzes/{quizId}`, `POST/GET /courses/{id}/quizzes/{quizId}/submissions`, `PUT …/submissions/{submissionId}/grades` |
+| Teilnehmer-Vorschläge | `GET /users/search?q=` (Lehrkraft, Admin) |
+| Fehlerprotokoll | `POST /client-errors` (angemeldet), `GET/DELETE /client-errors` (Admin) |
 
-Listen sind seitenweise (`page`, `pageSize`). Änderungen an Kursen und Abschnitten verlangen
-`If-Match` mit dem ETag.
+Listen sind seitenweise (`page`, `pageSize`). Änderungen an Kursen, Bannern, Abschnitten, Material
+und Quizzen verlangen `If-Match` mit dem ETag.
 
 ## 8. Sicherheit und Datenschutz
 
@@ -204,7 +245,11 @@ Listen sind seitenweise (`page`, `pageSize`). Änderungen an Kursen und Abschnit
 - **Passwörter:** PBKDF2 (ASP.NET Identity PasswordHasher). **Tokens:** JWT, 12 h gültig, mit
   SecurityStamp, der bei Passwortwechsel, Sperre und Rollenwechsel neu gesetzt wird. Jede Anfrage
   prüft den Stamp, damit gesperrte Konten sofort draußen sind.
-- **Rate-Limit** auf Anmeldung und Registrierung (Standard 10 je IP und Minute).
+- **Rate-Limit** auf Anmeldung und Registrierung (Standard 10 je IP und Minute) und auf das
+  Fehlerprotokoll (30 Meldungen je Konto und Minute).
+- **Dateien** (Material, Bannerbilder) nur mit erlaubten Endungen; der Typ kommt aus der Endung, nie
+  aus dem Upload. Ausgeliefert nur über kurzlebige, HMAC-signierte Adressen mit `nosniff` und
+  `Content-Security-Policy: sandbox`.
 - **Audit-Log** für Konten-, Kurs- und Mitgliederänderungen.
 - **Minderjährige:** keine E-Mail, keine Telefonnummer; Teilnehmende sehen keine Mitschüler·innen.
   **Löschrecht:** Konten werden auf Wunsch gelöscht (Admin-Funktion folgt mit Abschnitt 10).
@@ -231,13 +276,16 @@ Bicep unter `infra/` folgt mit dem ersten Deployment.
 
 ## 10. Entwicklungsstand und Roadmap
 
-**Stand:** Grundgerüst mit Konten, Rollen, Verwaltung, Kursen, Abschnitten und Einschreibung, in App
-und Backend, mit Tests und CI (Abschnitt 2, Häkchen).
+**Stand (14.12.2026):** Konten, Rollen, Verwaltung, Kurse, Abschnitte, Einschreibung, Kreise und
+Zielgruppen, Kurs kopieren, Material mit Markdown-Editor und Upload, Kursbanner, Quizze mit
+Bewertung, Teilnehmer-Vorschläge und Fehlerprotokoll, in App und Backend, mit Tests und CI
+(Abschnitt 2, Häkchen). Dateien liegen bis zum Deployment im lokalen Speicher des Servers
+(`Storage:LocalPath`); Blob Storage folgt mit Azure.
 
-**Nächste Schritte** (je ein Pull Request):
-1. Material (Text, Links, Dateien über Blob Storage) und Einschreibe-Link.
-2. Aufgaben mit Abgabe, Bewertung und Feedback.
-3. Quizze mit allen Fragetypen; danach Prüfungen mit Fragenpool und Zeitlimit.
+**Offen** (je ein Pull Request):
+1. Einschreibe-Link; Dateien in Azure Blob Storage.
+2. Quizfragen Lückentext und Zuordnung; Aufgaben mit Datei- oder Textabgabe, Bewertung und Feedback.
+3. Prüfungen mit Fragenpool und Zeitlimit.
 4. Notenbuch und Fortschritt; Mitteilungen und Push.
 5. Azure-Infrastruktur (Bicep) und Deployment-Workflow, nach Freigabe der Kosten.
 6. Konto löschen (Löschrecht) und Datenexport.
@@ -275,7 +323,9 @@ npm run lint && npm run typecheck && npm test && npm run test:flows
 
 Ohne `EXPO_PUBLIC_API_URL` läuft die App mit dem eingebauten Vorschau-Server: Beispielkurse und
 Testkonten `admin`, `lehrer`, `schueler` mit Passwort `vorschau123`, Gemeinschaftscode `1234`,
-Kursschlüssel `S1RA7MKA` (Sira). Daten bleiben nur auf dem Gerät bzw. im Browser. Die Anmeldeseite
+Kursschlüssel `S1RA7MKA` (Sira). Kreise Brüderkreis, Aktiver Brüderkreis 2 und Schwesternkreis
+(Amina ist bestätigt im Schwesternkreis); im Tajwid-Kurs ein Quiz mit allen Fragetypen und einer
+Abgabe von Bilal, die auf Bewertung wartet. Daten bleiben nur auf dem Gerät bzw. im Browser. Die Anmeldeseite
 zeigt einen Hinweis. Die Vorschau ersetzt keinen Demo-Modus in der Produktion: sobald eine
 Server-Adresse gesetzt ist, gibt es sie nicht.
 

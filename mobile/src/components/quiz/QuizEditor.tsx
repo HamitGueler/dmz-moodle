@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react-native';
+import { Check, Plus, Trash2 } from 'lucide-react-native';
+import { SortableList } from '../Sortable';
 import { ActionButton, IconButton } from '../buttons';
 import { SelectField, TextField } from '../fields';
 import { Banner, Panel } from '../Layout';
@@ -71,13 +72,7 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
   const [busy, setBusy] = useState(false);
 
   const update = (k: string, change: Partial<QuestionDraft>) => setQuestions((qs) => qs.map((q) => (q.key === k ? { ...q, ...change } : q)));
-  const move = (i: number, delta: number) =>
-    setQuestions((qs) => {
-      const next = [...qs];
-      const [m] = next.splice(i, 1);
-      next.splice(i + delta, 0, m!);
-      return next;
-    });
+  const reorder = (keys: string[]) => setQuestions((qs) => keys.map((k) => qs.find((q) => q.key === k)!).filter(Boolean));
 
   const save = async () => {
     const next: typeof errors = {};
@@ -138,17 +133,22 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
         </Banner>
       ) : (
         <VStack className="gap-3">
-          {questions.map((q, i) => (
-            <QuestionEditor
-              key={q.key}
-              index={i}
-              question={q}
-              count={questions.length}
-              onChange={(change) => update(q.key, change)}
-              onMove={(delta) => move(i, delta)}
-              onRemove={() => setQuestions((qs) => qs.filter((x) => x.key !== q.key))}
-            />
-          ))}
+          <SortableList
+            items={questions.map((q) => ({ ...q, id: q.key }))}
+            label={(q) => `Frage ${questions.findIndex((x) => x.key === q.key) + 1}`}
+            onMove={reorder}
+            gap={12}
+            renderItem={(q, i, handle) => (
+              <QuestionEditor
+                index={i}
+                question={q}
+                count={questions.length}
+                handle={handle}
+                onChange={(change) => update(q.key, change)}
+                onRemove={() => setQuestions((qs) => qs.filter((x) => x.key !== q.key))}
+              />
+            )}
+          />
           {questions.length < limits.questionsMax && (
             <ActionButton label="Frage hinzufügen" icon={Plus} variant="secondary" className="self-start" onPress={() => setQuestions((qs) => [...qs, newQuestion()])} />
           )}
@@ -181,15 +181,15 @@ function QuestionEditor({
   index,
   question: q,
   count,
+  handle,
   onChange,
-  onMove,
   onRemove,
 }: {
   index: number;
   question: QuestionDraft;
   count: number;
+  handle: React.ReactNode;
   onChange: (change: Partial<QuestionDraft>) => void;
-  onMove: (delta: number) => void;
   onRemove: () => void;
 }) {
   const n = index + 1;
@@ -213,9 +213,8 @@ function QuestionEditor({
   return (
     <Panel className="p-4 gap-3">
       <HStack className="items-center gap-2">
+        {count > 1 && handle}
         <Text bold className="flex-1 text-typography-900">Frage {n}</Text>
-        <IconButton icon={ArrowUp} label={`Frage ${n} nach oben`} disabled={index === 0} onPress={() => onMove(-1)} />
-        <IconButton icon={ArrowDown} label={`Frage ${n} nach unten`} disabled={index === count - 1} onPress={() => onMove(1)} />
         <IconButton icon={Trash2} tone="danger" label={`Frage ${n} löschen`} disabled={count === 1} onPress={onRemove} />
       </HStack>
       <HStack className="gap-3 flex-wrap">

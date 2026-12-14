@@ -182,4 +182,34 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         delete.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(detail.Version));
         Assert.Equal(HttpStatusCode.NoContent, (await s.Teacher.SendAsync(delete)).StatusCode);
     }
+
+    [Fact]
+    public async Task Abgaben_nennen_den_bestaetigten_Kreis_zum_Gruppieren()
+    {
+        var s = await CourseAsync();
+        var quiz = await CreateAsync(s, Sample());
+        var admin = await factory.LoginAsync("admin");
+        var circleRes = await admin.PostAsJsonAsync("/api/v1/circles", new CircleRequest("Abgabekreis " + Guid.NewGuid().ToString("N")[..6], null));
+        var circle = (await circleRes.Content.ReadFromJsonAsync<CircleDto>(Json.Options))!;
+
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var (inCircle, inCircleUser) = await factory.RegisterStudentAsync("kreisabgabe" + suffix);
+        var (noCircle, noCircleUser) = await factory.RegisterStudentAsync("ohnekreis" + suffix);
+        (await s.Teacher.PostAsJsonAsync($"/api/v1/circles/{circle.Id}/members", new AssignCircleRequest(inCircleUser.Username), Json.Options)).EnsureSuccessStatusCode();
+        foreach (var (client, user) in new[] { (inCircle, inCircleUser), (noCircle, noCircleUser) })
+        {
+            await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, user.Username);
+            var q = quiz.Questions;
+            var answers = new List<AnswerInput> { new(q[0].Id, [q[0].Options[1].Id], null) };
+            (await client.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest(answers), Json.Options)).EnsureSuccessStatusCode();
+        }
+
+        var list = (await s.Teacher.GetFromJsonAsync<List<SubmissionDto>>($"{Url(s, quiz.Id)}/submissions", Json.Options))!;
+        var withCircle = Assert.Single(list, x => x.UserId == inCircleUser.Id);
+        Assert.Equal(circle.Id, withCircle.CircleId);
+        Assert.Equal(circle.Name, withCircle.CircleName);
+        var without = Assert.Single(list, x => x.UserId == noCircleUser.Id);
+        Assert.Null(without.CircleId);
+        Assert.Null(without.CircleName);
+    }
 }

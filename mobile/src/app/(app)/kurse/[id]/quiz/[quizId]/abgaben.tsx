@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronDown, ChevronUp, Inbox } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Inbox } from 'lucide-react-native';
 import { ActionButton } from '../../../../../../components/buttons';
 import { Tag } from '../../../../../../components/badges';
 import { useNotify } from '../../../../../../components/feedback';
@@ -17,6 +17,7 @@ import { errorMessage } from '../../../../../../data/api';
 import { useQuiz, useQuizActions, useQuizSubmissions } from '../../../../../../data/queries';
 import type { QuizDetail, Submission } from '../../../../../../data/types';
 import { formatDateTime, plural, scoreLabel } from '../../../../../../domain/format';
+import { groupSubmissions, type SubmissionGroup } from '../../../../../../domain/submissionGroups';
 
 /** Abgaben eines Quiz: Übersicht und Bewertung der Textaufgaben durch die Kursleitung. */
 export default function SubmissionsScreen() {
@@ -40,12 +41,62 @@ export default function SubmissionsScreen() {
             {plural(subs.data.length, 'Abgabe', 'Abgaben')}
             {awaiting > 0 ? `, davon ${awaiting} zu bewerten` : ', alle bewertet'}
           </Text>
-          {subs.data.map((s) => (
-            <SubmissionCard key={s.id} quiz={quiz.data} submission={s} courseId={id} />
-          ))}
+          <SubmissionGroups quiz={quiz.data} submissions={subs.data} courseId={id} />
         </VStack>
       )}
     </Screen>
+  );
+}
+
+/** Abgaben nach Kreis (HG, 14.12.2026). Nur ein Kreis: flache Liste ohne Gruppenkopf. */
+function SubmissionGroups({ quiz, submissions, courseId }: { quiz: QuizDetail; submissions: Submission[]; courseId: string }) {
+  const groups = groupSubmissions(submissions);
+  if (groups.length <= 1) {
+    return (
+      <VStack className="gap-2">
+        {submissions.map((s) => (
+          <SubmissionCard key={s.id} quiz={quiz} submission={s} courseId={courseId} />
+        ))}
+      </VStack>
+    );
+  }
+  const anyAwaiting = groups.some((g) => g.awaiting > 0);
+  return (
+    <VStack className="gap-4">
+      {groups.map((g, i) => (
+        <CircleGroup key={g.key} group={g} quiz={quiz} courseId={courseId} initiallyOpen={anyAwaiting ? g.awaiting > 0 : i === 0} />
+      ))}
+    </VStack>
+  );
+}
+
+function CircleGroup({ group: g, quiz, courseId, initiallyOpen }: { group: SubmissionGroup<Submission>; quiz: QuizDetail; courseId: string; initiallyOpen: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const counts = `${plural(g.items.length, 'Abgabe', 'Abgaben')}${g.awaiting > 0 ? `, ${g.awaiting} zu bewerten` : ''}`;
+  return (
+    <VStack className="gap-2">
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${g.label}, ${counts}, ${open ? 'zuklappen' : 'aufklappen'}`}
+        className="min-h-12 flex-row items-center gap-2 rounded-lg px-2 data-[hover=true]:bg-background-50"
+      >
+        <Icon as={open ? ChevronDown : ChevronRight} size="sm" className="text-typography-500" />
+        <VStack className="flex-1">
+          <Text bold className="text-typography-900">{g.label}</Text>
+          <Text size="sm" className="text-typography-500">{plural(g.items.length, 'Abgabe', 'Abgaben')}</Text>
+        </VStack>
+        {g.awaiting > 0 && <Tag label={`${g.awaiting} zu bewerten`} tone="warning" />}
+      </Pressable>
+      {open && (
+        <VStack className="gap-2">
+          {g.items.map((s) => (
+            <SubmissionCard key={s.id} quiz={quiz} submission={s} courseId={courseId} />
+          ))}
+        </VStack>
+      )}
+    </VStack>
   );
 }
 

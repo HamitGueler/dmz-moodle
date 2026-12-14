@@ -39,6 +39,12 @@ describe('Quizze', () => {
     await screen.findByText('Ansicht der Kursleitung');
     await pressLabel('Abgaben und Bewertung');
     await screen.findByText(/davon 1 zu bewerten/);
+    // Nach Kreis gruppiert: offene Bewertung aufgeklappt, der erledigte Kreis zugeklappt.
+    expect(screen.getByLabelText(/^Brüderkreis, 1 Abgabe, 1 zu bewerten, zuklappen/)).toBeTruthy();
+    expect(screen.queryByText('Fatima Demir')).toBeNull();
+    await pressLabel(/^Schwesternkreis, 1 Abgabe, aufklappen/);
+    expect(await screen.findByText('Fatima Demir')).toBeTruthy();
+    expect(screen.getByText('7/8')).toBeTruthy();
     await type(/^Punkte für Bilal Kaya, Frage 4/, '3');
     await pressLabel('Bewertung speichern');
     await waitFor(() => expect(screen.getByText(/alle bewertet/)).toBeTruthy());

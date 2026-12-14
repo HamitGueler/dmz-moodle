@@ -21,7 +21,8 @@ aktualisieren.
 - Regeln in `src/domain/rules.ts` spiegeln `DmzMoodle.Domain/CourseAccess.cs`; der Vorschau-Server
   (`src/data/preview`) nutzt dieselben Regeln. Im verbundenen Modus entscheidet nur das Backend.
 - Jede Ansicht braucht Lade-, Leer- und Fehlerzustand; keine stillen Fehler. Texte auf Deutsch,
-  Touch-Ziele mindestens 48 dp, Accessibility-Labels setzen.
+  Touch-Ziele am Handy mindestens 48 dp (ab 900 px kompakter, README §3 „Dichte“),
+  Accessibility-Labels setzen.
 
 ## Backend (`backend/`)
 - .NET 10 Minimal API, EF Core (Azure SQL, lokal/Tests SQLite). Autorisierung serverseitig, Akteur nur

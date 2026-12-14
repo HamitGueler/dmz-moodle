@@ -38,14 +38,15 @@ type StoredUser = User & { password: string };
 /** Datei in der Vorschau: Adresse im Speicher des Browsers bzw. lokale Datei des Geräts (geht beim Neuladen verloren). */
 type StoredMaterial = Material & { fileUrl?: string };
 type StoredQuestion = Omit<Question, 'options'> & { options: { id: string; text: string; isCorrect: boolean }[] };
-type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore'> & { position: number; questions: StoredQuestion[]; submissions: Submission[] };
+type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore'> & { position: number; questions: StoredQuestion[]; submissions: StoredSubmission[] };
+type StoredSubmission = Omit<Submission, 'circleId' | 'circleName'>;
 type StoredSection = Omit<Section, 'materials' | 'quizzes'> & { materials: StoredMaterial[]; quizzes: StoredQuiz[] };
 type StoredCourse = Omit<CourseDetail, 'myRole' | 'teachers' | 'studentCount' | 'permissions' | 'sections' | 'circles'> & { sections: StoredSection[]; circleIds: string[] };
 type Membership = { courseId: string; userId: string; role: CourseRole; joinedAt: string };
 type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v4';
+const STORAGE_KEY = 'dmz-moodle-vorschau-v5';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -133,6 +134,17 @@ function seed(): State {
       { questionId: q2.id, optionIds: [q2.options[0]!.id], text: null, points: 0 },
       { questionId: q3.id, optionIds: [q3.options[0]!.id], text: null, points: 1 },
       { questionId: q4.id, optionIds: [], text: 'Weil ein falscher Laut die Bedeutung verändern kann.', points: null },
+    ],
+  });
+  // Fatima (Schwesternkreis) ist schon bewertet: so zeigt die Abgabenliste zwei Kreise.
+  const fatima = others[1]!;
+  makharidschQuiz.submissions.push({
+    id: uid(), userId: fatima.id, displayName: fatima.displayName, username: fatima.username, status: 'Graded', score: 7, maxScore: 8, submittedAt: t, gradedAt: t,
+    answers: [
+      { questionId: q1.id, optionIds: [q1.options[1]!.id], text: null, points: 2 },
+      { questionId: q2.id, optionIds: [q2.options[0]!.id, q2.options[1]!.id], text: null, points: 2 },
+      { questionId: q3.id, optionIds: [q3.options[0]!.id], text: null, points: 1 },
+      { questionId: q4.id, optionIds: [], text: 'Damit die Bedeutung der Worte erhalten bleibt.', points: 2 },
     ],
   });
   return {
@@ -761,6 +773,13 @@ const withQuiz = (handler: (ctx: Ctx, x: QuizCtx, params: string[]) => Response)
     return problem(404, 'Quiz nicht gefunden.');
   });
 
+/** Wie das Backend: Kreis aus dem aktuellen, bestätigten Kreis der Person. */
+function withCircle(s: StoredSubmission): Submission {
+  const user = db().users.find((x) => x.id === s.userId);
+  const circle = user?.circleStatus === 'Confirmed' ? db().circles.find((c) => c.id === user.circleId) : undefined;
+  return { ...s, circleId: circle?.id ?? null, circleName: circle?.name ?? null };
+}
+
 function quizDetail({ c, q, u, manage }: QuizCtx): QuizDetail {
   const mine = q.submissions.find((x) => x.userId === u.id) ?? null;
   const reveal = manage || !!mine;
@@ -768,7 +787,7 @@ function quizDetail({ c, q, u, manage }: QuizCtx): QuizDetail {
     id: q.id, sectionId: q.sectionId, title: q.title, description: q.description, required: q.required, dueAt: q.dueAt, visible: q.visible, maxScore: maxScore(q),
     questions: q.questions.map((x) => ({ ...x, sampleAnswer: reveal ? x.sampleAnswer : null, options: x.options.map((o) => ({ ...o, isCorrect: reveal ? o.isCorrect : null })) })),
     canManage: manage, canSubmit: rules.canSubmitQuiz(manage, c.status, q.visible, q.dueAt, !!mine), hasSubmissions: manage && q.submissions.length > 0,
-    mySubmission: mine, version: q.version,
+    mySubmission: mine ? withCircle(mine) : null, version: q.version,
   };
 }
 
@@ -848,7 +867,7 @@ route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body }, x) => 
     const points = question.kind === 'Text' ? (text ? null : 0) : autoScore(question.kind, question.points, question.options.filter((o) => o.isCorrect).map((o) => o.id), selected);
     answers.push({ questionId: question.id, optionIds: selected, text: text || null, points });
   }
-  const submission: Submission = {
+  const submission: StoredSubmission = {
     id: uid(), userId: u.id, displayName: u.displayName, username: u.username, submittedAt: now(), gradedAt: null, maxScore: maxScore(q), answers,
     score: answers.reduce((sum, a) => sum + (a.points ?? 0), 0), status: answers.some((a) => a.points === null) ? 'AwaitingReview' : 'Graded',
   };
@@ -858,7 +877,7 @@ route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body }, x) => 
 }));
 route('GET', '/courses/:id/quizzes/:id/submissions', withQuiz((_ctx, x) => {
   if (!x.manage) return forbidden();
-  return json(200, [...x.q.submissions].sort((a, b) => a.status.localeCompare(b.status) || a.displayName.localeCompare(b.displayName)));
+  return json(200, [...x.q.submissions].sort((a, b) => a.status.localeCompare(b.status) || a.displayName.localeCompare(b.displayName)).map(withCircle));
 }));
 route('PUT', '/courses/:id/quizzes/:id/submissions/:id/grades', withQuiz(({ body }, x, params) => {
   if (!x.manage) return forbidden();
@@ -876,7 +895,7 @@ route('PUT', '/courses/:id/quizzes/:id/submissions/:id/grades', withQuiz(({ body
   sub.status = sub.answers.some((a) => a.points === null) ? 'AwaitingReview' : 'Graded';
   sub.gradedAt = now();
   save();
-  return json(200, sub);
+  return json(200, withCircle(sub));
 }));
 
 // ---------- Teilnehmer-Vorschläge ----------

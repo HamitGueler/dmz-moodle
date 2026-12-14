@@ -99,6 +99,9 @@ export type Submission = {
   submittedAt: string;
   gradedAt: string | null;
   answers: Answer[];
+  /** Aktuell bestätigter Kreis der Person, zum Gruppieren der Abgaben; sonst null. */
+  circleId: string | null;
+  circleName: string | null;
 };
 export type QuizDetail = {
   id: string;

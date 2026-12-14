@@ -80,9 +80,25 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
 - **Logo:** das DMZ-Berlin-Zeichen, je Plattform angepasst (README-Vorbild DMZ Finanzen):
   App-Icon auf Marineblau, Adaptive Icon für Android mit Sicherheitsabstand, Splash, Favicon,
   großes Zeichen auf der Anmeldung. Erzeugt aus `src/brand/logo.ts` mit `npm run icons`.
-- **Navigation:** am Handy Tab-Leiste unten (Start, Kurse, Verwaltung nur für Admins, Profil),
-  ab 900 px Seitenleiste links. Erneutes Tippen auf einen aktiven Bereich führt zu dessen Start.
-- **Layout:** Inhalte höchstens 1120 px breit; Kurskarten im Raster (1 bis 3 Spalten).
+- **Navigation:** am Handy Tab-Leiste unten (Start, Kurse, Verwaltung für Lehrkräfte und Admins,
+  Profil), ab 900 px Seitenleiste links. Erneutes Tippen auf einen aktiven Bereich führt zu dessen Start.
+  In der Seitenleiste klappt „Kurse“ auf: „Ich leite“ (Lehrkräfte), „Kreis: Name“ und „Weitere Kurse“
+  (per Schlüssel), je bis 8 Kurse und „Alle anzeigen“.
+- **Adressen (HG, 14.12.2026):** jede Ansicht hat eine eigene URL mit IDs, Zurück und Neuladen
+  funktionieren, Links lassen sich teilen: `/kurse?ansicht=leite|kreis|weitere|alle`, `/kurse/{id}`,
+  `/kurse/{id}/teilnehmende`, `/kurse/{id}/quiz/{quizId}[/abgaben]`, `/verwaltung/kreise[/{kreisId}]`,
+  `/verwaltung/konten`, `/verwaltung/fehlerprotokoll`. Tabs sind Routen, keine versteckten Zustände.
+- **Layout:** Inhalte höchstens 1200 px breit, Seitenleiste 264 px; Kurskarten im Raster (1 bis 3
+  Spalten). Listen mit Detail (Verwaltung → Kreise) ab 900 px nebeneinander, am Handy nacheinander.
+- **Dichte:** am Handy und bei Touch-Bedienung bleiben alle Bedienelemente mindestens 48 dp hoch.
+  Ab 900 px Breite (Maus) sind Schaltflächen, Felder und Tabs kompakter (36–44 px), Tabs als
+  Unterstrich-Leiste, Zeilenaktionen als kleine Symbole; am Handy liegen mehrere Zeilenaktionen
+  hinter „⋯“, damit Titel nicht abgeschnitten werden.
+- **Sortieren:** Abschnitte, Material und Quizfragen per Griff (⋮⋮) ziehen. Ohne Maus: Griff
+  fokussieren und Pfeil hoch/runter; Screenreader bieten „nach oben/nach unten“ als Aktion an.
+  Keine Pfeil-Schaltflächen mehr.
+- **Material:** kompakte Zeilen; Dateien mit Typ-Kennung (z. B. „PDF“) und „Öffnen“ statt großer
+  Einbettung; lange Texte gekürzt mit „Weiterlesen“.
 - **Zustände:** jede Ansicht hat Lade- (Skelett), Leer- (mit nächster Aktion) und Fehlerzustand
   (mit „Erneut versuchen“). Ist der Server beim Start nicht erreichbar (z. B. Kaltstart in Azure), bleibt
   die Anmeldung erhalten und die App zeigt „Server nicht erreichbar“ mit „Erneut versuchen“. Keine stillen Fehler; Erfolg und Fehler als kurze Meldung.
@@ -92,7 +108,7 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
   als `Select` (ComboBox), keine Radiobutton-Listen. Ausnahme: Antworten in Quizzen (eine oder
   mehrere Optionen wählen) sind Auswahlzeilen mit Radio- bzw. Checkbox-Verhalten, weil sie die Antwort
   selbst sind und kein Formularfeld; die Farbwahl des Banners zeigt Farbfelder.
-- **Barrierefreiheit:** Touch-Ziele mindestens 48 dp, Accessibility-Labels an allen Bedienelementen,
+- **Barrierefreiheit:** Touch-Ziele mindestens 48 dp (siehe „Dichte“), Accessibility-Labels an allen Bedienelementen,
   Rollen (`tab`, `button`, `header`), ausreichender Kontrast in Hell und Dunkel.
 - **Dunkelmodus:** System, Hell oder Dunkel, wählbar im Profil.
 - **Sprache:** Deutsch, du-Form, kurze Sätze, geschlechtergerecht mit Mittelpunkt (Schüler·in).
@@ -177,6 +193,12 @@ im verbundenen Modus entscheidet nur das Backend):
   Auswahlfragen werden automatisch bewertet (volle Punkte nur bei genau den richtigen Optionen,
   sonst 0), Textaufgaben bewertet die Kursleitung (0 bis Punkte der Frage; leere Antwort = 0). Nach
   der ersten Abgabe sind die Fragen fest; Titel, Hinweis, Pflicht, Frist und Sichtbarkeit bleiben änderbar.
+  Die Abgabenliste ist nach dem aktuell bestätigten Kreis der Person gruppiert (aufklappbar,
+  „Ohne Kreis“ zuletzt; Kreise mit offenen Bewertungen sind aufgeklappt); bei nur einer Gruppe flach.
+- **Verwaltung (HG, 14.12.2026):** Lehrkräfte haben dieselbe Kreis-Verwaltung wie Admins (Mitglieder
+  bestätigen, ablehnen, hinzufügen, verschieben, entfernen), aber ohne Konten, Fehlerprotokoll und
+  ohne Kreise anlegen, umbenennen oder löschen. Hinzufügen geht über die Personensuche im Kreis;
+  die Vorschläge zeigen, in welchem Kreis jemand gerade ist.
 - **Teilnehmer-Vorschläge:** nur Lehrkräfte und Admins, nur aktive Konten, höchstens 10 Treffer mit
   Name und Benutzername (Treffer am Wortanfang zuerst).
 - **Fehlerprotokoll:** jedes angemeldete Konto meldet technische Fehler (1–20 je Anfrage, Rate-Limit
@@ -240,8 +262,10 @@ Health: `/health/live`, `/health/ready` (mit Datenbank).
 | Material | `POST /courses/{id}/sections/{sectionId}/materials`, `POST …/materials/files` (multipart), `PUT …/materials/order`, `PUT/DELETE …/materials/{materialId}`, `GET …/materials/{materialId}/link`, `GET /files/{materialId}?exp&sig` |
 | Kursbanner | `PUT /courses/{id}/banner`, `POST/DELETE /courses/{id}/banner/image`, `GET /banners/{courseId}?exp&sig` |
 | Quizze | `POST /courses/{id}/sections/{sectionId}/quizzes`, `GET/PUT/DELETE /courses/{id}/quizzes/{quizId}`, `POST/GET /courses/{id}/quizzes/{quizId}/submissions`, `PUT …/submissions/{submissionId}/grades` |
-| Teilnehmer-Vorschläge | `GET /users/search?q=` (Lehrkraft, Admin) |
+| Teilnehmer-Vorschläge | `GET /users/search?q=` (Lehrkraft, Admin; mit `circleId`, `circleName`, `circleStatus`) |
 | Fehlerprotokoll | `POST /client-errors` (angemeldet), `GET/DELETE /client-errors` (Admin) |
+
+Abgaben (`SubmissionDto`) enthalten `circleId` und `circleName` des bestätigten Kreises (sonst `null`).
 
 Listen sind seitenweise (`page`, `pageSize`). Änderungen an Kursen, Bannern, Abschnitten, Material
 und Quizzen verlangen `If-Match` mit dem ETag.
@@ -286,7 +310,8 @@ Bicep unter `infra/` folgt mit dem ersten Deployment.
 
 **Stand (14.12.2026):** Konten, Rollen, Verwaltung, Kurse, Abschnitte, Einschreibung, Kreise und
 Zielgruppen, Kurs kopieren, Material mit Markdown-Editor und Upload, Kursbanner, Quizze mit
-Bewertung, Teilnehmer-Vorschläge und Fehlerprotokoll, in App und Backend, mit Tests und CI
+Bewertung (Abgaben nach Kreis), Teilnehmer-Vorschläge und Fehlerprotokoll, echte URLs, neue
+Verwaltung (auch für Lehrkräfte), Sortieren per Ziehen, kompakte Desktop-Dichte, in App und Backend, mit Tests und CI
 (Abschnitt 2, Häkchen). Dateien liegen bis zum Deployment im lokalen Speicher des Servers
 (`Storage:LocalPath`); Blob Storage folgt mit Azure.
 

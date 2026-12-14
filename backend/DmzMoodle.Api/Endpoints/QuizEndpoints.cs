@@ -16,9 +16,10 @@ public sealed record QuizSummaryDto(
 public sealed record OptionDto(Guid Id, string Text, bool? IsCorrect);
 public sealed record QuestionDto(Guid Id, QuestionKind Kind, string Prompt, int Points, IReadOnlyList<OptionDto> Options, string? SampleAnswer);
 public sealed record AnswerDto(Guid QuestionId, IReadOnlyList<Guid> OptionIds, string? Text, int? Points);
+/// <summary>CircleId/CircleName: der aktuell bestätigte Kreis der Person (zum Gruppieren der Abgaben), sonst null.</summary>
 public sealed record SubmissionDto(
     Guid Id, Guid UserId, string DisplayName, string Username, SubmissionStatus Status, int Score, int MaxScore,
-    DateTimeOffset SubmittedAt, DateTimeOffset? GradedAt, IReadOnlyList<AnswerDto> Answers);
+    DateTimeOffset SubmittedAt, DateTimeOffset? GradedAt, IReadOnlyList<AnswerDto> Answers, Guid? CircleId, string? CircleName);
 
 public sealed record QuizDetailDto(
     Guid Id, Guid SectionId, string Title, string Description, bool Required, DateTimeOffset? DueAt, bool Visible,
@@ -106,7 +107,7 @@ public static class QuizEndpoints
     {
         var quiz = l.Quiz;
         var manage = l.Access.CanManage;
-        var mine = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User)
+        var mine = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User).ThenInclude(u => u!.Circle)
             .FirstOrDefaultAsync(s => s.QuizId == quiz.Id && s.UserId == l.Access.User.Id, ct);
         var reveal = manage || mine is not null;
         var questions = quiz.Questions.OrderBy(q => q.Position).Select(q => new QuestionDto(
@@ -121,7 +122,9 @@ public static class QuizEndpoints
 
     private static SubmissionDto ToDto(QuizSubmission s) => new(
         s.Id, s.UserId, s.User?.DisplayName ?? string.Empty, s.User?.Username ?? string.Empty, s.Status, s.Score, s.MaxScore, s.SubmittedAt, s.GradedAt,
-        s.Answers.Select(a => new AnswerDto(a.QuestionId, ParseIds(a.SelectedOptionIds), a.Text, a.Points)).ToList());
+        s.Answers.Select(a => new AnswerDto(a.QuestionId, ParseIds(a.SelectedOptionIds), a.Text, a.Points)).ToList(),
+        s.User?.CircleStatus == CircleStatus.Confirmed ? s.User.CircleId : null,
+        s.User?.CircleStatus == CircleStatus.Confirmed ? s.User.Circle?.Name : null);
 
     private static List<Guid> ParseIds(string value) =>
         value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => Guid.TryParse(v, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList();
@@ -302,7 +305,7 @@ public static class QuizEndpoints
         var (l, error) = await LoadAsync(db, id, quizId, http, ct);
         if (error is not null) return error;
         if (!l!.Access.CanManage) return Problems.Forbidden();
-        var list = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User)
+        var list = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User).ThenInclude(u => u!.Circle)
             .Where(s => s.QuizId == quizId).OrderBy(s => s.Status).ThenBy(s => s.User!.DisplayName).ToListAsync(ct);
         return Results.Ok(list.Select(ToDto).ToList());
     }
@@ -313,7 +316,7 @@ public static class QuizEndpoints
         if (error is not null) return error;
         // Bewerten auch in archivierten Kursen: das ist Nacharbeit, keine Inhaltsänderung.
         if (!l!.Access.CanManage) return Problems.Forbidden();
-        var submission = await db.QuizSubmissions.Include(s => s.Answers).Include(s => s.User).FirstOrDefaultAsync(s => s.Id == submissionId && s.QuizId == quizId, ct);
+        var submission = await db.QuizSubmissions.Include(s => s.Answers).Include(s => s.User).ThenInclude(u => u!.Circle).FirstOrDefaultAsync(s => s.Id == submissionId && s.QuizId == quizId, ct);
         if (submission is null) return Problems.NotFound("Abgabe nicht gefunden.");
         foreach (var g in req.Grades ?? [])
         {

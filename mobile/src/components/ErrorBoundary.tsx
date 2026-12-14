@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { palette } from '../theme';
+import { reportError } from '../data/errorLog';
+import { brand, palette } from '../theme';
 
 /**
  * Letzte Absicherung (README, Abschnitt 3): statt eines weißen Bildschirms eine verständliche
@@ -13,8 +14,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     return { failed: true };
   }
 
-  componentDidCatch(error: unknown) {
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error('Unerwarteter Fehler in der Oberfläche', error);
+    reportError(error, { source: 'render', componentStack: info.componentStack ?? undefined, fatal: true });
   }
 
   render() {
@@ -28,7 +30,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
           onPress={() => this.setState({ failed: false })}
           style={{ backgroundColor: palette.primary[500], paddingHorizontal: 24, minHeight: 48, justifyContent: 'center', borderRadius: 12 }}
         >
-          <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Neu laden</Text>
+          <Text style={{ color: brand.onSurface, fontWeight: '600' }}>Neu laden</Text>
         </Pressable>
       </View>
     );

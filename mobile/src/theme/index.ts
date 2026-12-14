@@ -74,6 +74,9 @@ export const brand = {
   muted: palette.primary[100],
   subtle: palette.primary[200],
   accentWash: 'rgba(239,221,179,0.16)',
+  /** Abdunklung über Bannerbildern (weiße Schrift bleibt lesbar). */
+  scrim: 'rgba(20,28,34,0.55)',
+  onSurfaceMuted: palette.typography[100],
 } as const;
 
 /**

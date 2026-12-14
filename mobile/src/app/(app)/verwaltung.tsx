@@ -4,6 +4,7 @@ import { KeyRound, RefreshCw, Search, ShieldCheck, UserPlus, Users } from 'lucid
 import { ActionButton } from '../../components/buttons';
 import { Tag } from '../../components/badges';
 import { CirclesPanel } from '../../components/admin/CirclesPanel';
+import { ErrorLogPanel } from '../../components/admin/ErrorLogPanel';
 import { Segmented } from '../../components/Chips';
 import { useNotify } from '../../components/feedback';
 import { SelectField, TextField } from '../../components/fields';
@@ -33,15 +34,15 @@ const roleOptions: { value: UserRole; label: string; description: string }[] = [
 
 /**
  * Verwaltung. Lehrkräfte: Kreise (Mitglieder zuordnen und bestätigen). Admins zusätzlich:
- * Gemeinschaftscode, Konten anlegen, Rollen vergeben, sperren.
+ * Gemeinschaftscode, Konten anlegen, Rollen vergeben, sperren, Fehlerprotokoll.
  */
 export default function AdminScreen() {
   const me = useUser();
-  const [tab, setTab] = useState<'kreise' | 'konten'>('kreise');
+  const [tab, setTab] = useState<'kreise' | 'konten' | 'fehler'>('kreise');
   if (!canAssignCircles(me.role)) return <Redirect href="/" />;
   const admin = me.role === 'Admin';
   return (
-    <Screen title="Verwaltung" subtitle={admin ? 'Kreise, Konten und Zugang' : 'Kreise und Mitglieder'}>
+    <Screen title="Verwaltung" subtitle={admin ? 'Kreise, Konten, Zugang und Fehlerprotokoll' : 'Kreise und Mitglieder'}>
       {admin && (
         <Segmented
           value={tab}
@@ -49,10 +50,11 @@ export default function AdminScreen() {
           options={[
             { value: 'kreise', label: 'Kreise' },
             { value: 'konten', label: 'Konten' },
+            { value: 'fehler', label: 'Fehlerprotokoll' },
           ]}
         />
       )}
-      {admin && tab === 'konten' ? <AccountsPanel /> : <CirclesPanel />}
+      {admin && tab === 'konten' ? <AccountsPanel /> : admin && tab === 'fehler' ? <ErrorLogPanel /> : <CirclesPanel />}
     </Screen>
   );
 }

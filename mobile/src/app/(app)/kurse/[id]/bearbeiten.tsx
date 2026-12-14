@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CourseForm } from '../../../../components/CourseForm';
+import { BannerPicker } from '../../../../components/course/BannerPicker';
 import { Screen } from '../../../../components/Layout';
 import { ErrorState, LoadingList } from '../../../../components/states';
 import { useCourse, useCourseActions } from '../../../../data/queries';
@@ -18,6 +19,7 @@ export default function EditCourseScreen() {
       ) : course.isError ? (
         <ErrorState error={course.error} onRetry={() => course.refetch()} />
       ) : (
+        <>
         <CourseForm
           initial={{ title: course.data.title, description: course.data.description, audience: course.data.audience, circleIds: course.data.circles.map((c) => c.id) }}
           submitLabel="Speichern"
@@ -27,6 +29,8 @@ export default function EditCourseScreen() {
             back();
           }}
         />
+        {course.data.permissions.canEditContent && <BannerPicker course={course.data} actions={actions} />}
+        </>
       )}
     </Screen>
   );

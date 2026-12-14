@@ -1,5 +1,6 @@
 import { API_URL, isPreview } from './config';
 import { previewFetch } from './preview/server';
+import { describeAction, reportError } from './errorLog';
 import type {
   AnswerInput,
   Circle,
@@ -145,7 +146,10 @@ export class ApiClient {
         // Kein JSON: Standardtext verwenden.
       }
       if (response.status === 401 && auth) this.onUnauthorized();
-      throw new ApiError(response.status, detail);
+      const error = new ApiError(response.status, detail);
+      // Serverfehler ins Fehlerprotokoll (nicht das Melden selbst, sonst Schleife).
+      if (response.status >= 500 && !path.startsWith('/client-errors')) reportError(error, { source: 'api', name: 'ApiError', action: describeAction(method, path), status: response.status });
+      throw error;
     }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;

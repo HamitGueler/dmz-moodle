@@ -1,6 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiClient, ApiError, createApi } from '../data/api';
+import { setErrorSender } from '../data/errorLog';
 import { deleteSecret, getSecret, setSecret } from '../data/secureStorage';
 import type { Token, User } from '../data/types';
 
@@ -69,6 +72,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     queryClient.clear();
     setState({ status: 'signedIn', user: t.user });
   }, [tokens, queryClient]);
+
+  // Fehlerprotokoll nur mit Anmeldung senden (Server ordnet Konto und Rolle aus dem Token zu).
+  useEffect(() => {
+    setErrorSender(state.status === 'signedIn' ? (entries) => api.reportErrors(entries, Platform.OS, Constants.expoConfig?.version ?? 'unbekannt') : null);
+  }, [state.status, api]);
 
   const [attempt, setAttempt] = useState(0);
 

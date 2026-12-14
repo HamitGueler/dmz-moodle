@@ -101,3 +101,8 @@ export function dueLabel(dueAt: string | null, now: Date = new Date()): string {
 export function scoreLabel(score: number, max: number): string {
   return `${score} von ${max} ${max === 1 ? 'Punkt' : 'Punkten'}`;
 }
+
+/** Bannerfarbe eines Kurses: selbst gewählt oder automatisch aus der ID. */
+export function bannerColor(course: { id: string; banner?: { color: string | null } | null }): string {
+  return course.banner?.color ?? courseAccent(course.id);
+}

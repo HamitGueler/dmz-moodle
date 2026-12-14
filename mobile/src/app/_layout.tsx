@@ -3,19 +3,27 @@ import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GluestackUIProvider } from '../components/ui/gluestack-ui-provider';
 import { SessionProvider, useSession } from '../auth/session';
 import { AppearanceProvider } from '../data/appearance';
 import { ApiError } from '../data/api';
+import { installGlobalHandlers, reportError } from '../data/errorLog';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ErrorState } from '../components/states';
 import { Screen } from '../components/Layout';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+installGlobalHandlers();
 
 const queryClient = new QueryClient({
+  // Unerwartete Fehler bei Aktionen (kein Fachfehler vom Server) ins Fehlerprotokoll.
+  mutationCache: new MutationCache({
+    onError: (error) => {
+      if (!(error instanceof ApiError)) reportError(error, { source: 'action' });
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,

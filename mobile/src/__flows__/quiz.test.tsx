@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/react-native';
-import { loginAs, pressLabel, pressLast, startApp, type } from './helpers';
+import { loginAs, press, pressLabel, pressLast, startApp, type } from './helpers';
 
 // Erster Bildschirm braucht auf CI-Runnern länger.
 jest.setTimeout(120000);
@@ -62,4 +62,22 @@ describe('Quizze', () => {
     expect(screen.getByText('Keine Frist')).toBeTruthy();
     expect(screen.getByText('In welcher Stadt wurde der Prophet ﷺ geboren?')).toBeTruthy();
   });
+
+  it('Lehrkraft wählt eine Bannerfarbe', async () => {
+    await startApp();
+    await loginAs('lehrer');
+    await pressLabel(/^Sira/);
+    await pressLabel('Bearbeiten');
+    await pressLabel('Petrol');
+    expect(await screen.findByText('Farbe Petrol gewählt')).toBeTruthy();
+  });
+
+  it('Admin sieht das Fehlerprotokoll', async () => {
+    await startApp();
+    await loginAs('admin');
+    await pressLabel('Verwaltung');
+    await press(/^Fehlerprotokoll$/);
+    expect(await screen.findByText('Keine Fehler gemeldet')).toBeTruthy();
+  });
 });
+

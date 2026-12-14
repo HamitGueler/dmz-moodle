@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useState } from 'react';
 import { Platform, Share } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
@@ -11,13 +11,15 @@ import { Banner, EmptyState, Panel, SectionHeader } from '../Layout';
 import { ErrorState, LoadingList } from '../states';
 import { Avatar, AvatarFallbackText } from '../ui/avatar';
 import { Heading } from '../ui/heading';
+import { Icon } from '../ui/icon';
+import { Pressable } from '../ui/pressable';
 import { HStack } from '../ui/hstack';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
 import { errorMessage } from '../../data/api';
-import type { CourseDetail, CourseRole, Member } from '../../data/types';
-import { useMembers, type useCourseActions } from '../../data/queries';
-import { courseRoleLabel, formatDate } from '../../domain/format';
+import type { CourseDetail, CourseRole, Member, UserSuggestion } from '../../data/types';
+import { useMembers, useUserSuggestions, type useCourseActions } from '../../data/queries';
+import { courseRoleLabel, formatDate, roleLabel } from '../../domain/format';
 import { formatEnrollmentKey } from '../../domain/validation';
 
 type Actions = ReturnType<typeof useCourseActions>;
@@ -51,7 +53,7 @@ export function MembersPanel({ course, actions, currentUserId, onLeft }: { cours
   return (
     <VStack className="gap-4">
       {manage && <EnrollmentCard course={course} actions={actions} />}
-      {manage && course.permissions.canEditContent && <AddMemberForm actions={actions} />}
+      {manage && course.permissions.canEditContent && <AddMemberForm actions={actions} memberIds={members.data?.map((m) => m.userId) ?? []} />}
 
       {members.isPending ? (
         <LoadingList rows={2} />
@@ -201,20 +203,34 @@ function EnrollmentCard({ course, actions }: { course: CourseDetail; actions: Ac
   );
 }
 
-function AddMemberForm({ actions }: { actions: Actions }) {
+function AddMemberForm({ actions, memberIds }: { actions: Actions; memberIds: string[] }) {
   const notify = useNotify();
-  const [username, setUsername] = useState('');
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<UserSuggestion | null>(null);
   const [role, setRole] = useState<CourseRole>('Student');
   const [error, setError] = useState<string>();
+  // Vorschläge beim Tippen (ab 2 Zeichen); die alte Liste bleibt stehen, bis die neue da ist.
+  const deferred = useDeferredValue(query);
+  const suggestions = useUserSuggestions(picked ? '' : deferred);
+  const showSuggestions = !picked && query.trim().length >= 2;
+
+  const pick = (u: UserSuggestion) => {
+    setPicked(u);
+    setQuery(u.displayName);
+    setError(undefined);
+    if (u.role !== 'Student' && role === 'Student') setRole('Student');
+  };
   const submit = async () => {
-    if (!username.trim()) {
-      setError('Bitte einen Benutzernamen eingeben.');
+    const username = picked?.username ?? query.trim();
+    if (!username) {
+      setError('Bitte einen Namen eingeben und eine Person aus den Vorschlägen wählen.');
       return;
     }
     setError(undefined);
     try {
-      const m = await actions.addMember.mutateAsync({ username: username.trim(), role });
-      setUsername('');
+      const m = await actions.addMember.mutateAsync({ username, role });
+      setQuery('');
+      setPicked(null);
       notify('success', `${m.displayName} hinzugefügt`);
     } catch (e) {
       setError(errorMessage(e));
@@ -223,10 +239,58 @@ function AddMemberForm({ actions }: { actions: Actions }) {
   return (
     <Panel className="p-5 gap-3">
       <HStack className="items-center gap-2">
-        <UserPlus size={20} color="#566670" />
+        <Icon as={UserPlus} size="md" className="text-typography-500" />
         <Heading size="sm">Person hinzufügen</Heading>
       </HStack>
-      <TextField label="Benutzername" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} placeholder="z. B. amina.y" error={error} onSubmitEditing={submit} />
+      <TextField
+        label="Name oder Benutzername"
+        value={query}
+        onChangeText={(v) => {
+          setQuery(v);
+          setPicked(null);
+        }}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder="z. B. Ahmed"
+        hint={picked ? `Ausgewählt: ${picked.displayName} (@${picked.username})` : 'Tippe die ersten Buchstaben, dann einen Vorschlag wählen.'}
+        error={error}
+        onSubmitEditing={submit}
+      />
+      {showSuggestions && (
+        <VStack className="gap-1" accessibilityRole="list" accessibilityLabel="Vorschläge" accessibilityLiveRegion="polite">
+          {suggestions.isError ? (
+            <Text size="sm" className="text-error-600">Vorschläge konnten nicht geladen werden: {errorMessage(suggestions.error)}</Text>
+          ) : suggestions.data === undefined ? (
+            <Text size="sm" className="text-typography-500">Suche …</Text>
+          ) : suggestions.data.length === 0 ? (
+            <Text size="sm" className="text-typography-500">Keine passende Person gefunden.</Text>
+          ) : (
+            suggestions.data.slice(0, 6).map((u) => {
+              const already = memberIds.includes(u.id);
+              return (
+                <Pressable
+                  key={u.id}
+                  onPress={() => pick(u)}
+                  disabled={already}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: already }}
+                  accessibilityLabel={`${u.displayName}, @${u.username}${already ? ', schon im Kurs' : ''}`}
+                  className={`min-h-12 px-3 py-2 rounded-xl flex-row items-center gap-3 border border-outline-100 ${already ? 'opacity-60' : 'data-[hover=true]:bg-background-50'} data-[focus-visible=true]:border-primary-500`}
+                >
+                  <Avatar size="sm" className="bg-primary-500">
+                    <AvatarFallbackText className="text-typography-0">{u.displayName}</AvatarFallbackText>
+                  </Avatar>
+                  <VStack className="flex-1">
+                    <Text bold className="text-typography-900">{u.displayName}</Text>
+                    <Text size="sm" className="text-typography-500">@{u.username} · {roleLabel[u.role]}</Text>
+                  </VStack>
+                  {already && <Tag label="Schon im Kurs" />}
+                </Pressable>
+              );
+            })
+          )}
+        </VStack>
+      )}
       <SelectField
         label="Rolle im Kurs"
         value={role}

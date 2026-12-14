@@ -1,8 +1,8 @@
 import React from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, ImageBackground, View } from 'react-native';
 import { BookOpen, GraduationCap, Users } from 'lucide-react-native';
 import type { CourseSummary } from '../data/types';
-import { courseAccent, courseRoleLabel, plural } from '../domain/format';
+import { bannerColor, courseRoleLabel, plural } from '../domain/format';
 import { brand } from '../theme';
 import { usePressScale } from './motion';
 import { StatusBadge, Tag } from './badges';
@@ -19,7 +19,8 @@ import { VStack } from './ui/vstack';
  */
 export function CourseCard({ course, onPress }: { course: CourseSummary; onPress: () => void }) {
   const press = usePressScale('card');
-  const accent = courseAccent(course.id);
+  const accent = bannerColor(course);
+  const image = course.banner?.imageUrl;
   const label = `${course.title}, ${course.teachers.join(', ') || 'ohne Lehrkraft'}${course.status !== 'Published' ? ', ' + (course.status === 'Draft' ? 'Entwurf' : 'archiviert') : ''}`;
   return (
     <Animated.View style={[press.style, { flex: 1 }]}>
@@ -31,7 +32,14 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
         accessibilityLabel={label}
         className="flex-1 rounded-2xl bg-background-0 border border-outline-200 overflow-hidden data-[hover=true]:border-outline-400 data-[focus-visible=true]:border-primary-500"
       >
-        <View style={{ backgroundColor: accent, height: 84, paddingHorizontal: 16, paddingVertical: 14, justifyContent: 'space-between', flexDirection: 'row' }}>
+        <ImageBackground
+          source={image ? { uri: image } : undefined}
+          resizeMode="cover"
+          accessibilityIgnoresInvertColors
+          style={{ backgroundColor: accent, height: 84 }}
+        >
+        {/* Abdunkeln, damit Initial und Etiketten auch auf hellen Bildern lesbar bleiben. */}
+        <View style={{ flex: 1, backgroundColor: image ? brand.scrim : 'transparent', paddingHorizontal: 16, paddingVertical: 14, justifyContent: 'space-between', flexDirection: 'row' }}>
           <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
             <Text bold className="text-xl" style={{ color: brand.onSurface }}>
               {course.title.trim().charAt(0).toUpperCase()}
@@ -42,6 +50,7 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
             {course.myRole === 'Teacher' && <Tag label={courseRoleLabel.Teacher} tone="accent" />}
           </VStack>
         </View>
+        </ImageBackground>
         <VStack className="p-4 gap-2 flex-1">
           <Heading size="md" numberOfLines={2} className="text-typography-900">
             {course.title}

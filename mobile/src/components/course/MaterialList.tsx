@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { ArrowDown, ArrowUp, ExternalLink, FileAudio, FileImage, FileText, FileVideo, Link2, NotebookPen, Paperclip, Pencil, Trash2, Upload } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, ExternalLink, FileAudio, FileImage, FileText, FileVideo, Link2, NotebookPen, Paperclip, Pencil, Trash2, Upload } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { ActionButton, IconButton } from '../buttons';
+import { RowActions } from '../ActionMenu';
 import { ConfirmDialog, useNotify } from '../feedback';
 import { TextField } from '../fields';
 import { Markdown } from '../Markdown';
 import { Banner, Panel } from '../Layout';
 import { HStack } from '../ui/hstack';
 import { Heading } from '../ui/heading';
+import { Pressable } from '../ui/pressable';
+import { SortableList } from '../Sortable';
 import { Icon } from '../ui/icon';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
@@ -31,9 +34,19 @@ function fileIcon(contentType: string | null): LucideIcon {
 
 const kindIcon: Record<MaterialKind, LucideIcon> = { Text: NotebookPen, Link: Link2, File: Paperclip };
 
+/** Dateiendung als kurzes Etikett (z. B. „PDF“) für die Vorschauzeile. */
+const extensionOf = (name: string | null) => {
+  const ext = name?.split('.').pop();
+  return ext && ext !== name ? ext.slice(0, 4).toUpperCase() : null;
+};
+
+/** Lange Texte zeigen zuerst nur den Anfang, damit ein Abschnitt nicht den halben Bildschirm füllt. */
+const LONG_TEXT = 160;
+
 /**
- * Material eines Abschnitts (README, Abschnitt 5 „Material“): Markdown-Texte, Links und Dateien.
- * Verwaltende schreiben, laden hoch, sortieren und löschen; alle anderen lesen und öffnen.
+ * Material eines Abschnitts (README, Abschnitt 5 „Material“): Markdown-Texte, Links und Dateien als
+ * kompakte Zeilen (Dateien mit Typ und Größe, lange Texte zunächst gekürzt). Verwaltende schreiben,
+ * laden hoch, sortieren per Griff und löschen; alle anderen lesen und öffnen.
  */
 export function MaterialList({ courseId, section, editable, actions }: { courseId: string; section: Section; editable: boolean; actions: Actions }) {
   const notify = useNotify();
@@ -41,6 +54,7 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
   const [editor, setEditor] = useState<{ kind: 'Text' | 'Link'; material?: Material } | null>(null);
   const [toDelete, setToDelete] = useState<Material | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const items = section.materials;
 
   const run = async (fn: () => Promise<unknown>, success?: string) => {
@@ -52,12 +66,6 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
     }
   };
 
-  const move = (index: number, delta: number) => {
-    const ids = items.map((m) => m.id);
-    const [moved] = ids.splice(index, 1);
-    ids.splice(index + delta, 0, moved!);
-    return run(() => actions.reorderMaterials.mutateAsync({ sectionId: section.id, ids }));
-  };
 
   const open = async (m: Material) => {
     try {
@@ -90,52 +98,81 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
   };
 
   return (
-    <VStack className="gap-2 mt-2">
+    <VStack className="gap-1 mt-1">
       {items.length === 0 && !editable && <Text size="sm" className="text-typography-500">Noch kein Material in diesem Abschnitt.</Text>}
-      {items.map((m, i) =>
-        editor?.material?.id === m.id ? (
-          <MaterialEditor
-            key={m.id}
-            kind={editor.kind}
-            initial={m}
-            onCancel={() => setEditor(null)}
-            onSave={async (input) => {
-              await actions.updateMaterial.mutateAsync({ sectionId: section.id, materialId: m.id, input, version: m.version });
-              setEditor(null);
-              notify('success', 'Material gespeichert');
-            }}
-          />
-        ) : (
-          <VStack key={m.id} className="rounded-xl border border-outline-200 bg-background-50 p-3 gap-2">
-            <HStack className="items-center gap-3">
-              <VStack className="w-10 h-10 rounded-xl bg-secondary-100 items-center justify-center">
-                <Icon as={m.kind === 'File' ? fileIcon(m.contentType) : kindIcon[m.kind]} size="md" className="text-secondary-900" />
-              </VStack>
-              <VStack className="flex-1">
-                <Text bold className="text-typography-900">{m.title}</Text>
-                {m.kind === 'File' && (
-                  <Text size="xs" className="text-typography-500">{`${m.fileName ?? ''}${m.size ? ' · ' + formatFileSize(m.size) : ''}`}</Text>
+      <SortableList
+        items={items}
+        gap={4}
+        label={(m) => m.title}
+        disabled={!editable || actions.reorderMaterials.isPending}
+        onMove={(ids) => void run(() => actions.reorderMaterials.mutateAsync({ sectionId: section.id, ids }))}
+        renderItem={(m, _i, handle) => {
+          if (editor?.material?.id === m.id)
+            return (
+              <MaterialEditor
+                kind={editor.kind}
+                initial={m}
+                onCancel={() => setEditor(null)}
+                onSave={async (input) => {
+                  await actions.updateMaterial.mutateAsync({ sectionId: section.id, materialId: m.id, input, version: m.version });
+                  setEditor(null);
+                  notify('success', 'Material gespeichert');
+                }}
+              />
+            );
+          const ext = m.kind === 'File' ? extensionOf(m.fileName) : null;
+          const long = m.kind === 'Text' && (m.body?.length ?? 0) > LONG_TEXT;
+          const open_ = !!expanded[m.id];
+          return (
+            <VStack className="rounded-lg border border-outline-100 bg-background-50 px-2 py-1.5 gap-1">
+              <HStack className="items-center gap-2">
+                {editable && handle}
+                {ext ? (
+                  <VStack className="min-w-9 h-7 px-1 rounded-md bg-secondary-200 items-center justify-center" accessibilityLabel={`${ext}-Datei`}>
+                    <Text size="2xs" bold className="text-secondary-900">{ext}</Text>
+                  </VStack>
+                ) : (
+                  <VStack className="w-7 h-7 rounded-md bg-secondary-100 items-center justify-center">
+                    <Icon as={m.kind === 'File' ? fileIcon(m.contentType) : kindIcon[m.kind]} size="sm" className="text-secondary-900" />
+                  </VStack>
                 )}
-                {m.kind === 'Link' && (
-                  <Text size="xs" numberOfLines={1} className="text-typography-500">{m.url}</Text>
+                <VStack className="flex-1">
+                  <Text size="sm" bold className="text-typography-900" numberOfLines={1}>{m.title}</Text>
+                  {m.kind === 'File' && (
+                    <Text size="xs" numberOfLines={1} className="text-typography-500">{`${m.fileName ?? ''}${m.size ? ' · ' + formatFileSize(m.size) : ''}`}</Text>
+                  )}
+                  {m.kind === 'Link' && <Text size="xs" numberOfLines={1} className="text-typography-500">{m.url}</Text>}
+                </VStack>
+                {m.kind !== 'Text' && (
+                  <IconButton icon={ExternalLink} label={`${m.title} öffnen`} onPress={() => void open(m)} disabled={fileLink.isPending && fileLink.variables?.materialId === m.id} />
                 )}
-              </VStack>
-              {m.kind !== 'Text' && (
-                <ActionButton label={m.kind === 'File' ? 'Öffnen' : 'Link öffnen'} icon={ExternalLink} size="md" variant="secondary" onPress={() => void open(m)} busy={fileLink.isPending && fileLink.variables?.materialId === m.id} />
-              )}
-            </HStack>
-            {m.kind === 'Text' && m.body && <Markdown source={m.body} />}
-            {editable && (
-              <HStack className="justify-end gap-1 flex-wrap">
-                <IconButton icon={ArrowUp} label={`${m.title} nach oben`} disabled={i === 0 || actions.reorderMaterials.isPending} onPress={() => move(i, -1)} />
-                <IconButton icon={ArrowDown} label={`${m.title} nach unten`} disabled={i === items.length - 1 || actions.reorderMaterials.isPending} onPress={() => move(i, 1)} />
-                {m.kind !== 'File' && <IconButton icon={Pencil} label={`${m.title} bearbeiten`} onPress={() => setEditor({ kind: m.kind as 'Text' | 'Link', material: m })} />}
-                <IconButton icon={Trash2} tone="danger" label={`${m.title} löschen`} onPress={() => setToDelete(m)} />
+                {editable && (
+                  <RowActions
+                    title={`Material „${m.title}“`}
+                    actions={[
+                      ...(m.kind !== 'File' ? [{ icon: Pencil, label: `${m.title} bearbeiten`, onPress: () => setEditor({ kind: m.kind as 'Text' | 'Link', material: m }) }] : []),
+                      { icon: Trash2, tone: 'danger' as const, label: `${m.title} löschen`, onPress: () => setToDelete(m) },
+                    ]}
+                  />
+                )}
               </HStack>
-            )}
-          </VStack>
-        ),
-      )}
+              {m.kind === 'Text' && m.body && (
+                <VStack className={editable ? 'pl-10' : 'pl-9'}>
+                  <VStack style={long && !open_ ? { maxHeight: 96, overflow: 'hidden' } : undefined}>
+                    <Markdown source={m.body} />
+                  </VStack>
+                  {long && (
+                    <Pressable onPress={() => setExpanded((x) => ({ ...x, [m.id]: !open_ }))} accessibilityRole="button" accessibilityState={{ expanded: open_ }} className="min-h-10 flex-row items-center gap-1 self-start">
+                      <Icon as={open_ ? ChevronUp : ChevronDown} size="xs" className="text-primary-500" />
+                      <Text size="xs" bold className="text-primary-500">{open_ ? 'Weniger anzeigen' : 'Weiterlesen'}</Text>
+                    </Pressable>
+                  )}
+                </VStack>
+              )}
+            </VStack>
+          );
+        }}
+      />
 
       {editable && editor && !editor.material && (
         <MaterialEditor
@@ -150,10 +187,10 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
       )}
       {!!uploadError && <Banner tone="danger" title="Upload fehlgeschlagen">{uploadError}</Banner>}
       {editable && !editor && (
-        <HStack className="gap-2 flex-wrap">
-          <ActionButton label="Text" icon={NotebookPen} size="md" variant="secondary" onPress={() => setEditor({ kind: 'Text' })} />
-          <ActionButton label="Link" icon={Link2} size="md" variant="secondary" onPress={() => setEditor({ kind: 'Link' })} />
-          <ActionButton label="Datei hochladen" icon={Upload} size="md" variant="secondary" onPress={() => void pickAndUpload()} busy={actions.upload.isPending} />
+        <HStack className="gap-1 flex-wrap">
+          <ActionButton label="Text" icon={NotebookPen} size="sm" variant="ghost" onPress={() => setEditor({ kind: 'Text' })} />
+          <ActionButton label="Link" icon={Link2} size="sm" variant="ghost" onPress={() => setEditor({ kind: 'Link' })} />
+          <ActionButton label="Datei" icon={Upload} size="sm" variant="ghost" onPress={() => void pickAndUpload()} busy={actions.upload.isPending} />
         </HStack>
       )}
 

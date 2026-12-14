@@ -52,7 +52,7 @@ export function Screen({ title, subtitle, onBack, headerRight, footer, children,
   const gutter = wide ? layout.gutterWide : layout.gutter;
   return (
     <KeyboardAvoidingView className="flex-1 bg-background-50" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Box className="pb-3 bg-background-50" style={{ paddingTop: insets.top + (wide ? 28 : 8), paddingHorizontal: gutter }}>
+      <Box className="pb-3 bg-background-50" style={{ paddingTop: insets.top + (wide ? 24 : 8), paddingHorizontal: gutter }}>
         <HStack className="items-center gap-2 min-h-11" style={column}>
           {onBack && (
             <Pressable
@@ -66,7 +66,7 @@ export function Screen({ title, subtitle, onBack, headerRight, footer, children,
             </Pressable>
           )}
           <VStack className="flex-1">
-            <Heading size={onBack ? 'lg' : '2xl'} accessibilityRole="header" numberOfLines={1}>
+            <Heading size={onBack ? 'lg' : wide ? 'xl' : '2xl'} accessibilityRole="header" numberOfLines={1}>
               {title}
             </Heading>
             {!!subtitle && <Text size="sm" className="text-typography-500">{subtitle}</Text>}
@@ -95,7 +95,8 @@ export function Screen({ title, subtitle, onBack, headerRight, footer, children,
 
 /** Weiße Karte mit Rahmen; mit onPress als ganze Fläche antippbar. */
 export function Panel({ children, onPress, className, accessibilityLabel, style }: { children: React.ReactNode; onPress?: () => void; className?: string; accessibilityLabel?: string; style?: StyleProp<ViewStyle> }) {
-  const base = `bg-background-0 border border-outline-200 rounded-2xl p-4 gap-2 ${className ?? ''}`;
+  const wide = useIsWide();
+  const base = `bg-background-0 border border-outline-200 ${wide ? 'rounded-xl' : 'rounded-2xl'} p-4 gap-2 ${className ?? ''}`;
   if (!onPress) return <Card className={base} style={style}>{children}</Card>;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} style={style} className={`${base} data-[hover=true]:border-outline-300 data-[active=true]:bg-secondary-50 data-[active=true]:border-outline-300 data-[focus-visible=true]:border-primary-500`}>
@@ -107,7 +108,7 @@ export function Panel({ children, onPress, className, accessibilityLabel, style 
 export function SectionHeader({ title, actionLabel, onAction }: { title: string; actionLabel?: string; onAction?: () => void }) {
   return (
     <HStack className="items-center justify-between mt-2">
-      <Heading size="md" accessibilityRole="header">
+      <Heading size="sm" accessibilityRole="header">
         {title}
       </Heading>
       {actionLabel && onAction && (

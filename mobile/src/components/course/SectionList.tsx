@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, FolderOpen, Pencil, Plus, Trash2 } from 'lucide-react-native';
-import { ActionButton, IconButton } from '../buttons';
+import { ChevronDown, ChevronRight, Eye, EyeOff, FolderOpen, Pencil, Plus, Trash2 } from 'lucide-react-native';
+import { ActionButton } from '../buttons';
+import { RowActions } from '../ActionMenu';
 import { Tag } from '../badges';
 import { ConfirmDialog, useNotify } from '../feedback';
 import { TextField } from '../fields';
@@ -9,7 +10,9 @@ import { HStack } from '../ui/hstack';
 import { Heading } from '../ui/heading';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
-import { FadeIn } from '../motion';
+import { SortableList } from '../Sortable';
+import { Icon } from '../ui/icon';
+import { Pressable } from '../ui/pressable';
 import { MaterialList } from './MaterialList';
 import { QuizList } from '../quiz/QuizList';
 import { errorMessage } from '../../data/api';
@@ -20,15 +23,17 @@ import { limits, sectionTitleError } from '../../domain/validation';
 type Actions = ReturnType<typeof useCourseActions>;
 
 /**
- * Abschnitte eines Kurses. Verwaltende können anlegen, umbenennen, verschieben, ausblenden und
- * löschen; Teilnehmende sehen nur sichtbare Abschnitte. Jeder Abschnitt enthält Material
- * (Texte, Links, Dateien) und Quizze (README, Abschnitt 5).
+ * Abschnitte eines Kurses. Verwaltende können anlegen, umbenennen, per Griff verschieben, ausblenden
+ * und löschen; Teilnehmende sehen nur sichtbare Abschnitte. Jeder Abschnitt enthält Material
+ * (Texte, Links, Dateien) und Quizze (README, Abschnitt 5) und lässt sich zuklappen, damit lange
+ * Kurse übersichtlich bleiben.
  */
 export function SectionList({ course, actions }: { course: CourseDetail; actions: Actions }) {
   const editable = course.permissions.canEditContent;
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Section | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const notify = useNotify();
   const sections = course.sections;
 
@@ -41,22 +46,20 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
     }
   };
 
-  const move = (index: number, delta: number) => {
-    const ids = sections.map((s) => s.id);
-    const [moved] = ids.splice(index, 1);
-    ids.splice(index + delta, 0, moved!);
-    return run(() => actions.reorder.mutateAsync(ids));
-  };
 
   if (sections.length === 0 && !editable) {
     return <EmptyState icon={FolderOpen} title="Noch keine Inhalte" text="Deine Lehrkraft stellt die Inhalte bald bereit." />;
   }
 
   return (
-    <VStack className="gap-3">
-      {sections.map((s, i) => (
-        <FadeIn key={s.id} index={i}>
-          {editingId === s.id ? (
+    <VStack className="gap-2">
+      <SortableList
+        items={sections}
+        label={(s) => s.title}
+        disabled={!editable || actions.reorder.isPending}
+        onMove={(ids) => void run(() => actions.reorder.mutateAsync(ids))}
+        renderItem={(s, i, handle) =>
+          editingId === s.id ? (
             <SectionEditor
               initial={s}
               onCancel={() => setEditingId(null)}
@@ -66,38 +69,52 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
               }}
             />
           ) : (
-            <Panel className={`p-4 ${s.visible ? '' : 'border-dashed bg-secondary-50'}`}>
-              <HStack className="items-start gap-3">
-                <VStack className="w-9 h-9 rounded-xl bg-tertiary-100 items-center justify-center mt-0.5">
-                  <Text bold className="text-tertiary-800">{i + 1}</Text>
-                </VStack>
-                <VStack className="flex-1 gap-1">
-                  <HStack className="items-center gap-2 flex-wrap">
-                    <Heading size="sm" className="text-typography-900">{s.title}</Heading>
-                    {!s.visible && <Tag label="Ausgeblendet" />}
-                  </HStack>
+            <Panel className={`p-3 gap-1 ${s.visible ? '' : 'border-dashed bg-secondary-50'}`}>
+              <HStack className="items-center gap-1">
+                {editable && handle}
+                <Pressable
+                  onPress={() => setCollapsed((c) => ({ ...c, [s.id]: !c[s.id] }))}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: !collapsed[s.id] }}
+                  accessibilityLabel={`${s.title} ${collapsed[s.id] ? 'aufklappen' : 'zuklappen'}`}
+                  className="flex-1 min-h-10 flex-row items-center gap-2 rounded-lg px-1 data-[hover=true]:bg-secondary-50"
+                >
+                  <Icon as={collapsed[s.id] ? ChevronRight : ChevronDown} size="sm" className="text-typography-400" />
+                  <Text size="sm" bold className="text-tertiary-800">{i + 1}</Text>
+                  <Heading size="sm" className="text-typography-900 flex-shrink" numberOfLines={1}>{s.title}</Heading>
+                  {!s.visible && <Tag label="Ausgeblendet" />}
+                  {collapsed[s.id] && (
+                    <Text size="xs" className="text-typography-400">
+                      {[s.materials.length ? `${s.materials.length} Material` : '', s.quizzes.length ? `${s.quizzes.length} Quiz` : ''].filter(Boolean).join(' · ')}
+                    </Text>
+                  )}
+                </Pressable>
+                {editable && (
+                  <RowActions
+                    title={`Abschnitt „${s.title}“`}
+                    actions={[
+                      {
+                        icon: s.visible ? EyeOff : Eye,
+                        label: s.visible ? `${s.title} ausblenden` : `${s.title} einblenden`,
+                        onPress: () => void run(() => actions.updateSection.mutateAsync({ sectionId: s.id, input: { visible: !s.visible }, version: s.version }), s.visible ? 'Abschnitt ausgeblendet' : 'Abschnitt sichtbar'),
+                      },
+                      { icon: Pencil, label: `${s.title} bearbeiten`, onPress: () => setEditingId(s.id) },
+                      { icon: Trash2, tone: 'danger', label: `${s.title} löschen`, onPress: () => setToDelete(s) },
+                    ]}
+                  />
+                )}
+              </HStack>
+              {!collapsed[s.id] && (
+                <VStack className={`gap-1 ${editable ? 'pl-10' : 'pl-7'}`}>
                   {!!s.summary && <Text size="sm" className="text-typography-600">{s.summary}</Text>}
                   <MaterialList courseId={course.id} section={s} editable={editable} actions={actions} />
                   <QuizList courseId={course.id} section={s} manage={course.permissions.canManage} editable={editable} />
                 </VStack>
-              </HStack>
-              {editable && (
-                <HStack className="justify-end gap-1 mt-1 flex-wrap">
-                  <IconButton icon={ArrowUp} label={`${s.title} nach oben`} disabled={i === 0 || actions.reorder.isPending} onPress={() => move(i, -1)} />
-                  <IconButton icon={ArrowDown} label={`${s.title} nach unten`} disabled={i === sections.length - 1 || actions.reorder.isPending} onPress={() => move(i, 1)} />
-                  <IconButton
-                    icon={s.visible ? EyeOff : Eye}
-                    label={s.visible ? `${s.title} ausblenden` : `${s.title} einblenden`}
-                    onPress={() => run(() => actions.updateSection.mutateAsync({ sectionId: s.id, input: { visible: !s.visible }, version: s.version }), s.visible ? 'Abschnitt ausgeblendet' : 'Abschnitt sichtbar')}
-                  />
-                  <IconButton icon={Pencil} label={`${s.title} bearbeiten`} onPress={() => setEditingId(s.id)} />
-                  <IconButton icon={Trash2} tone="danger" label={`${s.title} löschen`} onPress={() => setToDelete(s)} />
-                </HStack>
               )}
             </Panel>
-          )}
-        </FadeIn>
-      ))}
+          )
+        }
+      />
 
       {editable &&
         (adding ? (
@@ -110,7 +127,7 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
             }}
           />
         ) : (
-          <ActionButton label="Abschnitt hinzufügen" icon={Plus} variant="secondary" onPress={() => setAdding(true)} className="self-start" />
+          <ActionButton label="Abschnitt hinzufügen" icon={Plus} size="md" variant="secondary" onPress={() => setAdding(true)} className="self-start" />
         ))}
 
       <ConfirmDialog

@@ -1,3 +1,4 @@
+import { useIsWide } from '../theme/useLayout';
 import React from 'react';
 import { Platform, TextInputProps } from 'react-native';
 import { ChevronDown, CircleAlert, Eye, EyeOff } from 'lucide-react-native';
@@ -43,19 +44,23 @@ type FieldProps = Omit<TextInputProps, 'style'> & {
   multiline?: boolean;
 };
 
+/** Feldhöhe (README, Abschnitt 3 „Dichte“): am Handy 52 px (Touch), ab 900 px Breite 40 px. */
+const fieldBox = (wide: boolean) => (wide ? 'rounded-lg h-10' : 'rounded-xl h-[52px]');
+
 export function TextField({ label, error, hint, suffix, multiline, ...input }: FieldProps) {
+  const wide = useIsWide();
   return (
     <FormControl isInvalid={!!error} size="md">
       <FormControlLabel className="mb-1.5">
         <FormControlLabelText className="text-typography-900 font-semibold text-sm">{label}</FormControlLabelText>
       </FormControlLabel>
       {multiline ? (
-        <Textarea className="bg-background-0 rounded-xl border-outline-200 min-h-24">
-          <TextareaInput {...input} accessibilityLabel={label} className="text-base" />
+        <Textarea className={`bg-background-0 border-outline-200 min-h-24 ${wide ? 'rounded-lg' : 'rounded-xl'}`}>
+          <TextareaInput {...input} accessibilityLabel={label} className={wide ? 'text-sm' : 'text-base'} />
         </Textarea>
       ) : (
-        <Input variant="outline" size="xl" className="bg-background-0 rounded-xl border-outline-200 h-[52px]">
-          <InputField {...input} accessibilityLabel={label} className="text-base" />
+        <Input variant="outline" size={wide ? 'md' : 'xl'} className={`bg-background-0 border-outline-200 ${fieldBox(wide)}`}>
+          <InputField {...input} accessibilityLabel={label} className={wide ? 'text-sm' : 'text-base'} />
           {suffix && (
             <InputSlot className="pr-4">
               <Text bold className="text-typography-500">{suffix}</Text>
@@ -89,12 +94,13 @@ export function PasswordField({
   ...input
 }: Omit<TextInputProps, 'style' | 'secureTextEntry'> & { label: string; error?: string; hint?: string }) {
   const [visible, setVisible] = React.useState(false);
+  const wide = useIsWide();
   return (
     <FormControl isInvalid={!!error} size="md">
       <FormControlLabel className="mb-1.5">
         <FormControlLabelText className="text-typography-900 font-semibold text-sm">{label}</FormControlLabelText>
       </FormControlLabel>
-      <Input variant="outline" size="xl" className="bg-background-0 rounded-xl border-outline-200 h-[52px]">
+      <Input variant="outline" size={wide ? 'md' : 'xl'} className={`bg-background-0 border-outline-200 ${fieldBox(wide)}`}>
         <InputField
           {...input}
           secureTextEntry={!visible}
@@ -109,7 +115,7 @@ export function PasswordField({
             onPress={() => setVisible((v) => !v)}
             accessibilityRole="button"
             accessibilityLabel={visible ? 'Passwort verbergen' : 'Passwort anzeigen'}
-            className="w-12 h-12 items-center justify-center rounded-full data-[active=true]:bg-secondary-100"
+            className={`${wide ? 'w-10 h-10' : 'w-12 h-12'} items-center justify-center rounded-full data-[active=true]:bg-secondary-100`}
           >
             <InputIcon as={visible ? EyeOff : Eye} className="text-typography-500" />
           </Pressable>
@@ -150,6 +156,7 @@ type SelectProps<T> = {
  */
 export function SelectField<T extends string | number>({ label, value, options, onChange, placeholder = 'Bitte auswählen', error, inline, searchable }: SelectProps<T>) {
   const selected = options.find((o) => o.value === value);
+  const wide = useIsWide();
   const [query, setQuery] = React.useState('');
   const q = query.trim().toLowerCase();
   const shownOptions = searchable && q ? options.filter((o) => o.label.toLowerCase().includes(q) || o.value === value) : options;
@@ -176,10 +183,10 @@ export function SelectField<T extends string | number>({ label, value, options, 
           // Name am bedienbaren Element selbst, damit Screenreader „Arbeitsgruppe: Abend AG, Taste“ vorlesen.
           accessibilityLabel={`${label}: ${selected?.label ?? 'nicht ausgewählt'}`}
           variant={inline ? 'rounded' : 'outline'}
-          size={inline ? 'lg' : 'xl'}
-          className={`bg-background-0 border-outline-200 ${inline ? 'h-12' : 'rounded-xl h-[52px]'}`}
+          size={wide ? 'md' : inline ? 'lg' : 'xl'}
+          className={`bg-background-0 border-outline-200 ${wide ? 'rounded-lg h-10' : inline ? 'h-12' : 'rounded-xl h-[52px]'}`}
         >
-          <SelectInput placeholder={placeholder} className={`flex-1 text-typography-900 ${inline ? 'text-sm font-medium' : 'text-base'}`} />
+          <SelectInput placeholder={placeholder} className={`flex-1 text-typography-900 ${inline || wide ? 'text-sm font-medium' : 'text-base'}`} />
           <SelectIcon as={ChevronDown} className="mr-3 text-secondary-900" />
         </SelectTrigger>
         <SelectPortal

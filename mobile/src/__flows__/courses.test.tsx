@@ -74,11 +74,34 @@ describe('Kurse als Lehrkraft und Schüler·in', () => {
     await startApp();
     await loginAs('admin');
     await pressLabel('Verwaltung');
-    await screen.findByText(/Mitglieder: /);
-    expect(screen.getByText(/auf Bestätigung/)).toBeTruthy();
+    // Am Handy zuerst die Kreisliste mit offenen Bestätigungen.
+    expect((await screen.findAllByText(/^1 warten$/)).length).toBeGreaterThan(0);
     await press(/^Konten$/);
     await screen.findByText('Gemeinschaftscode');
     expect(await screen.findByText('1234')).toBeTruthy();
+
+    // Kreis öffnen, Wartende bestätigen: Mariam hat den Schwesternkreis bei der Registrierung gewählt.
+    await press(/^Kreise$/);
+    await pressLabel(/^Schwesternkreis, /);
+    await screen.findByText(/Wartet auf Bestätigung \(1\)/);
+    expect(screen.getByText('Mariam Ahmadi')).toBeTruthy();
+    await pressLabel('Bestätigen');
+    await screen.findByText('Mariam Ahmadi bestätigt');
+    await waitFor(() => expect(screen.queryByText(/Wartet auf Bestätigung/)).toBeNull());
+  });
+
+  it('Lehrkraft hat dieselbe Kreis-Verwaltung, aber ohne Konten, Fehlerprotokoll und neue Kreise', async () => {
+    await startApp();
+    await loginAs('lehrer');
+    await pressLabel('Verwaltung');
+    expect((await screen.findAllByText(/^1 warten$/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Konten$/)).toBeNull();
+    expect(screen.queryByText(/^Fehlerprotokoll$/)).toBeNull();
+    expect(screen.queryByLabelText('Neuer Kreis')).toBeNull();
+    await pressLabel(/^Aktiver Brüderkreis 2, /);
+    await screen.findByText(/Wartet auf Bestätigung \(1\)/);
+    expect(screen.queryByLabelText(/umbenennen$/)).toBeNull();
+    expect(screen.getByLabelText('Person für Aktiver Brüderkreis 2 suchen')).toBeTruthy();
   });
 
   it('Kontensuche: Liste bleibt beim Tippen stehen, Suchfeld bleibt dasselbe', async () => {

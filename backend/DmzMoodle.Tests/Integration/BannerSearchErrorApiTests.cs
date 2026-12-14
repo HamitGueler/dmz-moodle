@@ -86,7 +86,10 @@ public class BannerSearchErrorApiTests(ApiFactory factory) : IClassFixture<ApiFa
         await factory.RegisterStudentAsync("ahmed" + suffix);
         var teacher = await factory.LoginAsync("lehrer");
         var hits = (await teacher.GetFromJsonAsync<List<UserSuggestionDto>>($"/api/v1/users/search?q=ahmed{suffix}", Json.Options))!;
-        Assert.Equal("ahmed" + suffix, Assert.Single(hits).Username);
+        var hit = Assert.Single(hits);
+        Assert.Equal("ahmed" + suffix, hit.Username);
+        Assert.Null(hit.CircleId);
+        Assert.Equal(CircleStatus.None, hit.CircleStatus);
         Assert.Empty((await teacher.GetFromJsonAsync<List<UserSuggestionDto>>("/api/v1/users/search?q=%20", Json.Options))!);
 
         var student = await factory.LoginAsync("schueler");

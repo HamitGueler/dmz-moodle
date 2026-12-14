@@ -3,9 +3,11 @@ import { ScrollView } from 'react-native';
 import { HStack } from './ui/hstack';
 import { Pressable } from './ui/pressable';
 import { Text } from './ui/text';
+import { useIsWide } from '../theme/useLayout';
 
 /** Filter-Chips (Einfachauswahl) für Listen, horizontal scrollbar, Touch-Ziel ≥ 44 dp. */
 export function Chips<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+  const wide = useIsWide();
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} accessibilityLabel={label} accessibilityRole="radiogroup">
       {options.map((o) => {
@@ -17,7 +19,7 @@ export function Chips<T extends string>({ options, value, onChange, label }: { o
             accessibilityRole="radio"
             accessibilityState={{ selected: active, checked: active }}
             accessibilityLabel={o.label}
-            className={`min-h-12 px-4 justify-center rounded-full border ${active ? 'bg-primary-500 border-primary-500' : 'bg-background-0 border-outline-200 data-[hover=true]:border-outline-300'} data-[focus-visible=true]:border-primary-500`}
+            className={`${wide ? 'min-h-9 px-3' : 'min-h-12 px-4'} justify-center rounded-full border ${active ? 'bg-primary-500 border-primary-500' : 'bg-background-0 border-outline-200 data-[hover=true]:border-outline-300'} data-[focus-visible=true]:border-primary-500`}
           >
             <Text size="sm" className={active ? 'text-typography-0 font-semibold' : 'text-typography-700 font-medium'}>
               {o.label}
@@ -29,8 +31,34 @@ export function Chips<T extends string>({ options, value, onChange, label }: { o
   );
 }
 
-/** Reiter innerhalb einer Seite (z. B. Inhalte / Teilnehmende). */
+/**
+ * Reiter innerhalb einer Seite (z. B. Inhalte / Teilnehmende). Am Handy über die volle Breite,
+ * ab 900 px kompakt links mit Unterstrich (README, Abschnitt 3 „Dichte“).
+ */
 export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const wide = useIsWide();
+  if (wide)
+    return (
+      <HStack className="gap-1 border-b border-outline-200" accessibilityRole="tablist">
+        {options.map((o) => {
+          const active = o.value === value;
+          return (
+            <Pressable
+              key={o.value}
+              onPress={() => onChange(o.value)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={o.label}
+              className={`min-h-10 px-3 items-center justify-center border-b-2 -mb-px ${active ? 'border-primary-500' : 'border-transparent data-[hover=true]:border-outline-300'} data-[focus-visible=true]:bg-secondary-100`}
+            >
+              <Text size="sm" className={active ? 'text-primary-500 font-semibold' : 'text-typography-600 font-medium'}>
+                {o.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </HStack>
+    );
   return (
     <HStack className="p-1 rounded-2xl bg-secondary-100 gap-1" accessibilityRole="tablist">
       {options.map((o) => {

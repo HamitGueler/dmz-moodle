@@ -126,12 +126,12 @@ export const motion = {
 export const layout = {
   wideMinWidth: 900,
   /** Übersichten, Listen, Berichte. */
-  contentMaxWidth: 1120,
+  contentMaxWidth: 1200,
   /** Formulare, Detailansicht, Profil: lesbare Zeilenlänge. */
   narrowMaxWidth: 720,
   /** Anmeldung. */
   loginMaxWidth: 460,
-  sideNavWidth: 248,
+  sideNavWidth: 264,
   /** Seitenrand Handy / breit. */
   gutter: 24,
   gutterWide: 40,

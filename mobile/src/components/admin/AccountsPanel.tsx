@@ -1,28 +1,24 @@
 import React, { useDeferredValue, useState } from 'react';
-import { Redirect } from 'expo-router';
-import { KeyRound, RefreshCw, Search, ShieldCheck, UserPlus, Users } from 'lucide-react-native';
-import { ActionButton } from '../../components/buttons';
-import { Tag } from '../../components/badges';
-import { CirclesPanel } from '../../components/admin/CirclesPanel';
-import { ErrorLogPanel } from '../../components/admin/ErrorLogPanel';
-import { Segmented } from '../../components/Chips';
-import { useNotify } from '../../components/feedback';
-import { SelectField, TextField } from '../../components/fields';
-import { Banner, EmptyState, Panel, Screen, SectionHeader } from '../../components/Layout';
-import { ErrorState, LoadingList } from '../../components/states';
-import { Avatar, AvatarFallbackText } from '../../components/ui/avatar';
-import { Heading } from '../../components/ui/heading';
-import { HStack } from '../../components/ui/hstack';
-import { Input, InputField, InputIcon, InputSlot } from '../../components/ui/input';
-import { Switch } from '../../components/ui/switch';
-import { Text } from '../../components/ui/text';
-import { VStack } from '../../components/ui/vstack';
+import { KeyRound, RefreshCw, Search, UserPlus, Users } from 'lucide-react-native';
+import { ActionButton } from '../buttons';
+import { Tag } from '../badges';
+import { useNotify } from '../feedback';
+import { SelectField, TextField } from '../fields';
+import { Banner, EmptyState, Panel } from '../Layout';
+import { ErrorState, LoadingList } from '../states';
+import { Avatar, AvatarFallbackText } from '../ui/avatar';
+import { Heading } from '../ui/heading';
+import { Icon } from '../ui/icon';
+import { HStack } from '../ui/hstack';
+import { Input, InputField, InputIcon, InputSlot } from '../ui/input';
+import { Switch } from '../ui/switch';
+import { Text } from '../ui/text';
+import { VStack } from '../ui/vstack';
 import { useUser } from '../../auth/session';
 import { errorMessage } from '../../data/api';
 import { useCommunityCode, useSetCommunityCode, useUserActions, useUsers } from '../../data/queries';
 import type { User, UserRole } from '../../data/types';
 import { roleLabel } from '../../domain/format';
-import { canAssignCircles } from '../../domain/rules';
 import { displayNameError, usernameError } from '../../domain/validation';
 import { useIsWide } from '../../theme/useLayout';
 
@@ -33,33 +29,10 @@ const roleOptions: { value: UserRole; label: string; description: string }[] = [
 ];
 
 /**
- * Verwaltung. Lehrkräfte: Kreise (Mitglieder zuordnen und bestätigen). Admins zusätzlich:
- * Gemeinschaftscode, Konten anlegen, Rollen vergeben, sperren, Fehlerprotokoll.
+ * Konten (nur Admins): links die Liste mit Suche und Rollenfilter, rechts Gemeinschaftscode und
+ * „Konto anlegen“. Die Liste steht zuerst, weil sie am häufigsten gebraucht wird.
  */
-export default function AdminScreen() {
-  const me = useUser();
-  const [tab, setTab] = useState<'kreise' | 'konten' | 'fehler'>('kreise');
-  if (!canAssignCircles(me.role)) return <Redirect href="/" />;
-  const admin = me.role === 'Admin';
-  return (
-    <Screen title="Verwaltung" subtitle={admin ? 'Kreise, Konten, Zugang und Fehlerprotokoll' : 'Kreise und Mitglieder'}>
-      {admin && (
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'kreise', label: 'Kreise' },
-            { value: 'konten', label: 'Konten' },
-            { value: 'fehler', label: 'Fehlerprotokoll' },
-          ]}
-        />
-      )}
-      {admin && tab === 'konten' ? <AccountsPanel /> : admin && tab === 'fehler' ? <ErrorLogPanel /> : <CirclesPanel />}
-    </Screen>
-  );
-}
-
-function AccountsPanel() {
+export function AccountsPanel() {
   const me = useUser();
   const wide = useIsWide();
   const [search, setSearch] = useState('');
@@ -70,18 +43,16 @@ function AccountsPanel() {
   // damit Suchfeld und Seite beim Tippen nicht springen.
   const searching = users.isPlaceholderData || (search.trim() !== debounced);
 
-  return (
-    <>
-      <HStack className={wide ? 'gap-4 items-start' : 'flex-col gap-4'}>
-        <VStack className="flex-1 gap-4 w-full">
-          <CommunityCodeCard />
-        </VStack>
-        <VStack className="flex-1 gap-4 w-full">
-          <CreateUserCard />
-        </VStack>
-      </HStack>
+  const side = (
+    <VStack className="gap-4 w-full" style={wide ? { width: 340 } : undefined}>
+      <CreateUserCard />
+      <CommunityCodeCard />
+    </VStack>
+  );
 
-      <SectionHeader title="Konten" />
+  return (
+    <HStack className={wide ? 'gap-6 items-start' : 'flex-col gap-4'}>
+      <VStack className="flex-1 gap-3 w-full">
       <HStack className="gap-3 flex-wrap items-center">
         <Input variant="outline" size="xl" className="flex-1 min-w-[220px] bg-background-0 rounded-xl border-outline-200 h-12">
           <InputSlot className="pl-3">
@@ -108,7 +79,9 @@ function AccountsPanel() {
           </Panel>
         )}
       </VStack>
-    </>
+      </VStack>
+      {side}
+    </HStack>
   );
 }
 
@@ -182,9 +155,9 @@ function CommunityCodeCard() {
   const set = useSetCommunityCode();
   const notify = useNotify();
   return (
-    <Panel className="p-5 gap-3">
+    <Panel className="p-4 gap-3">
       <HStack className="items-center gap-2">
-        <KeyRound size={20} color="#A8884A" />
+        <Icon as={KeyRound} size="md" className="text-secondary-900" />
         <Heading size="sm">Gemeinschaftscode</Heading>
       </HStack>
       <Text size="sm" className="text-typography-600">Mit diesem Code können sich Schülerinnen und Schüler selbst registrieren. Bestehende Konten bleiben beim Wechsel gültig.</Text>
@@ -194,7 +167,7 @@ function CommunityCodeCard() {
         <ErrorState error={code.error} onRetry={() => code.refetch()} />
       ) : (
         <HStack className="items-center gap-4 flex-wrap">
-          <Text bold className="text-4xl tracking-[8px] text-primary-500" selectable>
+          <Text bold className="text-3xl tracking-[6px] text-primary-500" selectable>
             {code.data.code ?? '––––'}
           </Text>
           <ActionButton
@@ -241,9 +214,9 @@ function CreateUserCard() {
     }
   };
   return (
-    <Panel className="p-5 gap-3">
+    <Panel className="p-4 gap-3">
       <HStack className="items-center gap-2">
-        <ShieldCheck size={20} color="#566670" />
+        <Icon as={UserPlus} size="md" className="text-secondary-900" />
         <Heading size="sm">Konto anlegen</Heading>
       </HStack>
       <TextField label="Name" value={displayName} onChangeText={setDisplayName} error={errors.displayName} placeholder="z. B. Ustadha Maryam" />

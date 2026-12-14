@@ -16,12 +16,12 @@ export function CourseHero({ course }: { course: CourseDetail }) {
   return (
     <View style={{ borderRadius: 20, overflow: 'hidden' }}>
       <ImageBackground source={course.banner?.imageUrl ? { uri: course.banner.imageUrl } : undefined} resizeMode="cover" accessibilityIgnoresInvertColors style={{ backgroundColor: bannerColor(course) }}>
-      <VStack className="p-5 gap-3" style={{ backgroundColor: course.banner?.imageUrl ? brand.scrim : 'transparent', minHeight: course.banner?.imageUrl ? 180 : undefined, justifyContent: 'flex-end' }}>
+      <VStack className="p-4 gap-2" style={{ backgroundColor: course.banner?.imageUrl ? brand.scrim : 'transparent', minHeight: course.banner?.imageUrl ? 150 : undefined, justifyContent: 'flex-end' }}>
         <HStack className="gap-2 flex-wrap">
           <StatusBadge status={course.status} />
           {course.myRole && <Tag label={courseRoleLabel[course.myRole]} tone="accent" />}
         </HStack>
-        <Heading size="2xl" style={{ color: brand.onSurface }} accessibilityRole="header">
+        <Heading size="xl" style={{ color: brand.onSurface }} accessibilityRole="header">
           {course.title}
         </Heading>
         <HStack className="gap-5 flex-wrap">
@@ -37,7 +37,7 @@ export function CourseHero({ course }: { course: CourseDetail }) {
       </VStack>
       </ImageBackground>
       {!!course.description && (
-        <VStack className="bg-background-0 border border-t-0 border-outline-200 p-5 gap-2" style={{ borderBottomLeftRadius: 20, borderBottomRightRadius: 20 }}>
+        <VStack className="bg-background-0 border border-t-0 border-outline-200 p-4 gap-1" style={{ borderBottomLeftRadius: 20, borderBottomRightRadius: 20 }}>
           <Text className="text-typography-700 leading-relaxed">{course.description}</Text>
           <Text size="xs" className="text-typography-400">Zuletzt geändert {formatRelative(course.updatedAt)}</Text>
         </VStack>

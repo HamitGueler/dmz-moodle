@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import type { LucideIcon } from 'lucide-react-native';
 import { Ellipsis } from 'lucide-react-native';
-import { ActionButton } from './buttons';
+import { ActionButton, IconButton } from './buttons';
+import { HStack } from './ui/hstack';
+import { useIsWide } from '../theme/useLayout';
 import {
   Actionsheet,
   ActionsheetBackdrop,
@@ -20,12 +22,16 @@ export type MenuAction = { label: string; icon: LucideIcon; onPress: () => void;
  * „Weitere Aktionen“ am Handy: seltene Aktionen in einem Actionsheet statt einer Knopfreihe,
  * die den Inhalt nach unten schiebt. Einträge mindestens 48 dp hoch.
  */
-export function ActionMenu({ actions, title = 'Weitere Aktionen' }: { actions: MenuAction[]; title?: string }) {
+export function ActionMenu({ actions, title = 'Weitere Aktionen', compact }: { actions: MenuAction[]; title?: string; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   if (actions.length === 0) return null;
   return (
     <>
-      <ActionButton label="Mehr" icon={Ellipsis} variant="secondary" onPress={() => setOpen(true)} />
+      {compact ? (
+        <IconButton icon={Ellipsis} label={title} onPress={() => setOpen(true)} />
+      ) : (
+        <ActionButton label="Mehr" icon={Ellipsis} variant="secondary" onPress={() => setOpen(true)} />
+      )}
       <Actionsheet isOpen={open} onClose={() => setOpen(false)}>
         <ActionsheetBackdrop />
         <ActionsheetContent className="bg-background-50 pb-8">
@@ -51,5 +57,22 @@ export function ActionMenu({ actions, title = 'Weitere Aktionen' }: { actions: M
         </ActionsheetContent>
       </Actionsheet>
     </>
+  );
+}
+
+/**
+ * Aktionen einer Zeile (Abschnitt, Material): am Laptop als kleine Symbolknöpfe nebeneinander,
+ * am Handy hinter „⋯“, damit Titel nicht abgeschnitten werden und jedes Ziel 48 dp behält.
+ */
+export function RowActions({ actions, title }: { actions: MenuAction[]; title: string }) {
+  const wide = useIsWide();
+  if (actions.length === 0) return null;
+  if (!wide && actions.length > 1) return <ActionMenu actions={actions} title={title} compact />;
+  return (
+    <HStack className="gap-0.5">
+      {actions.map((a) => (
+        <IconButton key={a.label} icon={a.icon} label={a.label} tone={a.tone} onPress={a.onPress} />
+      ))}
+    </HStack>
   );
 }

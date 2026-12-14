@@ -1,8 +1,9 @@
-import { StyleSheet } from 'react-native';
-import React from 'react';
+import { ScrollView, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { BookOpen, House, LucideIcon, ShieldCheck, UserRound } from 'lucide-react-native';
+import { BookOpen, ChevronDown, ChevronRight, House, LucideIcon, ShieldCheck, UserRound } from 'lucide-react-native';
+import { CourseNavTree } from './CourseNavTree';
 import { AppLogo } from '../components/AppLogo';
 import { HStack } from '../components/ui/hstack';
 import { Icon } from '../components/ui/icon';
@@ -78,37 +79,55 @@ export function SideBar(props: BottomTabBarProps) {
   const user = useUser();
   const routes = useVisibleRoutes(props);
   const activeName = props.state.routes[props.state.index]?.name;
+  const [coursesOpen, setCoursesOpen] = useState(true);
   return (
     <VStack
-      className="bg-background-0 border-r border-outline-200 px-4 gap-1"
+      className="bg-background-0 border-r border-outline-200 px-3 gap-1"
       style={{ width: layout.sideNavWidth, paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20 }}
       accessibilityRole="tablist"
     >
-      <HStack className="items-center gap-3 px-2 mb-8">
+      <HStack className="items-center gap-3 px-2 mb-6">
         <AppLogo size={44} />
         <VStack>
           <Text bold className="text-typography-900 text-lg leading-tight">DMZ Moodle</Text>
           <Text size="xs" className="text-typography-500">Lernplattform</Text>
         </VStack>
       </HStack>
-      {routes.map((r) => {
-        const meta = tabMeta[r.name]!;
-        const focused = r.name === activeName;
-        return (
-          <Pressable
-            key={r.key}
-            onPress={() => go(props, r.key, r.name, focused)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={meta.label}
-            className={`flex-row items-center gap-3 px-3 min-h-12 rounded-xl ${focused ? 'bg-tertiary-200' : 'data-[hover=true]:bg-secondary-100'} data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500`}
-          >
-            <Icon as={meta.icon} size="lg" className={focused ? 'text-primary-500' : 'text-typography-500'} />
-            <Text className={focused ? 'text-primary-500 font-bold' : 'text-typography-700 font-medium'}>{meta.label}</Text>
-          </Pressable>
-        );
-      })}
-      <VStack className="flex-1" />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 2 }} showsVerticalScrollIndicator={false}>
+        {routes.map((r) => {
+          const meta = tabMeta[r.name]!;
+          const focused = r.name === activeName;
+          const isCourses = r.name === 'kurse';
+          return (
+            <React.Fragment key={r.key}>
+              <HStack className="items-center">
+                <Pressable
+                  onPress={() => go(props, r.key, r.name, focused)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: focused }}
+                  accessibilityLabel={meta.label}
+                  className={`flex-1 flex-row items-center gap-3 px-3 min-h-12 rounded-lg ${focused ? 'bg-tertiary-200' : 'data-[hover=true]:bg-secondary-100'} data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500`}
+                >
+                  <Icon as={meta.icon} size="md" className={focused ? 'text-primary-500' : 'text-typography-500'} />
+                  <Text size="sm" className={focused ? 'text-primary-500 font-bold' : 'text-typography-700 font-medium'}>{meta.label}</Text>
+                </Pressable>
+                {isCourses && (
+                  <Pressable
+                    onPress={() => setCoursesOpen((o) => !o)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: coursesOpen }}
+                    accessibilityLabel={coursesOpen ? 'Kursliste einklappen' : 'Kursliste aufklappen'}
+                    className="w-12 h-12 items-center justify-center rounded-lg data-[hover=true]:bg-secondary-100 data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500"
+                  >
+                    <Icon as={coursesOpen ? ChevronDown : ChevronRight} size="sm" className="text-typography-500" />
+                  </Pressable>
+                )}
+              </HStack>
+              {isCourses && coursesOpen && <CourseNavTree />}
+            </React.Fragment>
+          );
+        })}
+      </ScrollView>
       <HStack className="items-center gap-3 px-2 pt-4 border-t border-outline-200">
         <Avatar size="sm" className="bg-primary-500">
           <AvatarFallbackText className="text-typography-0">{user.displayName}</AvatarFallbackText>

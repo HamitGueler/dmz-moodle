@@ -121,7 +121,7 @@ export type QuestionInput = { kind: QuestionKind; prompt: string; points: number
 export type QuizInput = { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: QuestionInput[] | null };
 export type AnswerInput = { questionId: string; optionIds?: string[]; text?: string };
 
-export type UserSuggestion = { id: string; username: string; displayName: string; role: UserRole };
+export type UserSuggestion = { id: string; username: string; displayName: string; role: UserRole; circleId: string | null; circleName: string | null; circleStatus: CircleStatus };
 
 export type ClientErrorEntry = {
   id: string;

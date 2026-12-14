@@ -888,7 +888,7 @@ route('GET', '/users/search', teacherOnly(({ query }) => {
     .filter((x) => !x.disabled && (x.username.includes(q) || x.displayName.toLowerCase().includes(q)))
     .sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.displayName.localeCompare(b.displayName))
     .slice(0, 10)
-    .map((x) => ({ id: x.id, username: x.username, displayName: x.displayName, role: x.role }));
+    .map((x) => ({ id: x.id, username: x.username, displayName: x.displayName, role: x.role, circleId: x.circleId, circleName: db().circles.find((c) => c.id === x.circleId)?.name ?? null, circleStatus: x.circleStatus }));
   return json(200, list);
 }));
 

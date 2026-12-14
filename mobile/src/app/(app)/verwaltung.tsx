@@ -62,8 +62,11 @@ function AccountsPanel() {
   const wide = useIsWide();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all');
-  const deferred = useDeferredValue(search.trim());
-  const users = useUsers({ search: deferred || undefined, role: roleFilter === 'all' ? undefined : roleFilter });
+  const debounced = useDeferredValue(search.trim());
+  const users = useUsers({ search: debounced || undefined, role: roleFilter === 'all' ? undefined : roleFilter });
+  // Während die neue Trefferliste lädt, bleibt die alte stehen (gedimmt); der Bereich behält eine Mindesthöhe,
+  // damit Suchfeld und Seite beim Tippen nicht springen.
+  const searching = users.isPlaceholderData || (search.trim() !== debounced);
 
   return (
     <>
@@ -88,19 +91,21 @@ function AccountsPanel() {
           <SelectField inline label="Rolle filtern" value={roleFilter} onChange={setRoleFilter} options={[{ value: 'all', label: 'Alle Rollen' }, ...roleOptions]} />
         </HStack>
       </HStack>
-      {users.isPending ? (
-        <LoadingList rows={3} />
-      ) : users.isError ? (
-        <ErrorState error={users.error} onRetry={() => users.refetch()} />
-      ) : users.data.items.length === 0 ? (
-        <EmptyState icon={Users} title="Keine Konten gefunden" />
-      ) : (
-        <Panel className="p-2 gap-0">
-          {users.data.items.map((u) => (
-            <UserRow key={u.id} user={u} isMe={u.id === me.id} />
-          ))}
-        </Panel>
-      )}
+      <VStack style={{ minHeight: 320 }} accessibilityLiveRegion="polite" testID="konten-liste">
+        {users.isPending ? (
+          <LoadingList rows={3} />
+        ) : users.isError ? (
+          <ErrorState error={users.error} onRetry={() => users.refetch()} />
+        ) : users.data.items.length === 0 ? (
+          <EmptyState icon={Users} title="Keine Konten gefunden" text={debounced ? `Keine Treffer für „${debounced}“.` : undefined} />
+        ) : (
+          <Panel className="p-2 gap-0" style={{ opacity: searching ? 0.6 : 1 }}>
+            {users.data.items.map((u) => (
+              <UserRow key={u.id} user={u} isMe={u.id === me.id} />
+            ))}
+          </Panel>
+        )}
+      </VStack>
     </>
   );
 }

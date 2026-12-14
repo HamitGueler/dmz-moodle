@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../auth/session';
 import type { CopyCourseInput, CourseDetail, CourseInput, CourseRole, CourseStatus, MaterialInput, SectionInput, UploadFile, UserRole } from './types';
 
@@ -103,7 +103,8 @@ export function useEnroll() {
 
 export function useUsers(params: { search?: string; role?: UserRole }) {
   const api = useApi();
-  return useQuery({ queryKey: keys.users(params), queryFn: () => api.users({ ...params, pageSize: 100 }) });
+  // Beim Suchen die alte Liste stehen lassen, bis die neue da ist: sonst springt die Ansicht bei jedem Tastendruck.
+  return useQuery({ queryKey: keys.users(params), queryFn: () => api.users({ ...params, pageSize: 100 }), placeholderData: keepPreviousData });
 }
 
 export function useUserActions() {

@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { setPreviewLatency } from '../data/preview/server';
 import { loginAs, press, pressLabel, pressLast, startApp, type } from './helpers';
 
 // Großzügig: der erste Ablauf übersetzt beim Laden der Routen noch viele Module (langsame CI-Runner).
@@ -77,5 +78,33 @@ describe('Kurse als Lehrkraft und Schüler·in', () => {
     await press(/^Konten$/);
     await screen.findByText('Gemeinschaftscode');
     expect(await screen.findByText('1234')).toBeTruthy();
+  });
+
+  it('Kontensuche: Liste bleibt beim Tippen stehen, Suchfeld bleibt dasselbe', async () => {
+    await startApp();
+    await loginAs('admin');
+    await pressLabel('Verwaltung');
+    await press(/^Konten$/);
+    await screen.findByText('Bilal Kaya');
+    const field = await screen.findByLabelText('Konten durchsuchen');
+    // Langsamer Server: ohne Fix ersetzt das Lade-Skelett die Liste und die Seite springt.
+    setPreviewLatency(300);
+    for (const value of ['f', 'fa', 'fat']) {
+      fireEvent.changeText(field, value);
+      // Kein Lade-Skelett, das die Liste ersetzt: die alte Liste bleibt sichtbar, bis neue Treffer da sind.
+      expect(screen.queryByLabelText('Wird geladen')).toBeNull();
+      expect(screen.getByTestId('konten-liste')).toBeTruthy();
+    }
+    let sawSkeleton = false;
+    await waitFor(() => {
+      if (screen.queryByLabelText('Wird geladen')) sawSkeleton = true;
+      expect(screen.queryByText('Bilal Kaya')).toBeNull();
+    }, { interval: 5 });
+    setPreviewLatency(null);
+    expect(sawSkeleton).toBe(false);
+    expect(screen.getByText('Fatima Demir')).toBeTruthy();
+    expect(screen.queryByLabelText('Wird geladen')).toBeNull();
+    // Dasselbe Eingabefeld (kein Neuaufbau): Fokus und Cursor bleiben erhalten.
+    expect(screen.getByLabelText('Konten durchsuchen')).toBe(field);
   });
 });

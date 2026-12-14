@@ -65,8 +65,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const applyToken = useCallback(async (t: Token) => {
     tokens.set(t.token);
     await setSecret(TOKEN_KEY, t.token);
+    // Neue Anmeldung: nie Daten eines vorherigen Kontos aus dem Zwischenspeicher zeigen.
+    queryClient.clear();
     setState({ status: 'signedIn', user: t.user });
-  }, [tokens]);
+  }, [tokens, queryClient]);
 
   const [attempt, setAttempt] = useState(0);
 

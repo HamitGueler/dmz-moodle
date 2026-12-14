@@ -721,6 +721,12 @@ route('PUT', '/admin/community-code', adminOnly(({ body }) => {
 }));
 
 /** fetch-Ersatz: leitet /api/v1/... an die Handler oben weiter (mit kurzer künstlicher Latenz). */
+/** Nur für Tests: künstliche Antwortzeit, um Ladezustände sichtbar zu machen (null = Standard). */
+let latency: number | null = null;
+export function setPreviewLatency(ms: number | null) {
+  latency = ms;
+}
+
 export async function previewFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const url = new URL(input);
   const path = url.pathname.replace(/^\/api\/v1/, '').replace(/\/$/, '') || '/';
@@ -729,7 +735,7 @@ export async function previewFetch(input: string, init: RequestInit = {}): Promi
   let body: Record<string, unknown> = typeof init.body === 'string' && init.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
   let file: FormFile | undefined;
   if (typeof FormData !== 'undefined' && init.body instanceof FormData) ({ body, file } = readForm(init.body));
-  await new Promise((r) => setTimeout(r, process.env.NODE_ENV === 'test' ? 0 : 150));
+  await new Promise((r) => setTimeout(r, latency ?? (process.env.NODE_ENV === 'test' ? 0 : 150)));
   for (const [m, re, handler] of routes) {
     if (m !== method) continue;
     const match = re.exec(path);

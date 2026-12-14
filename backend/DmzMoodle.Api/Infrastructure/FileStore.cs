@@ -74,21 +74,34 @@ public sealed class LocalFileStore(string root) : IFileStore
 public sealed class FileLinks(SigningKey signingKey, TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+    /// <summary>Bannerbilder stehen in Listen, die lange offen bleiben; daher länger gültig.</summary>
+    public static readonly TimeSpan BannerLifetime = TimeSpan.FromHours(24);
     private readonly byte[] key = HMACSHA256.HashData(signingKey.Key.Key, "dmz-moodle/file-links"u8);
 
-    public string Create(Guid materialId)
+    public string Create(Guid materialId) => Link("files", materialId, Lifetime);
+
+    public string CreateBanner(Guid courseId) => Link("banners", courseId, BannerLifetime);
+
+    public bool IsValid(Guid materialId, long expires, string? signature) => Check("files", materialId, expires, signature);
+
+    public bool IsValidBanner(Guid courseId, long expires, string? signature) => Check("banners", courseId, expires, signature);
+
+    private string Link(string purpose, Guid id, TimeSpan lifetime)
     {
-        var expires = time.GetUtcNow().Add(Lifetime).ToUnixTimeSeconds();
-        return $"/api/v1/files/{materialId:N}?exp={expires}&sig={Sign(materialId, expires)}";
+        // Auf volle Stunden gerundet (Banner): gleiche Adresse für alle Abrufe einer Stunde, damit Browser zwischenspeichern.
+        var expires = purpose == "banners"
+            ? (time.GetUtcNow().ToUnixTimeSeconds() / 3600 + 1) * 3600 + (long)lifetime.TotalSeconds
+            : time.GetUtcNow().Add(lifetime).ToUnixTimeSeconds();
+        return $"/api/v1/{purpose}/{id:N}?exp={expires}&sig={Sign(purpose, id, expires)}";
     }
 
-    public bool IsValid(Guid materialId, long expires, string? signature)
+    private bool Check(string purpose, Guid id, long expires, string? signature)
     {
         if (signature is null || expires < time.GetUtcNow().ToUnixTimeSeconds()) return false;
-        var expected = Encoding.ASCII.GetBytes(Sign(materialId, expires));
+        var expected = Encoding.ASCII.GetBytes(Sign(purpose, id, expires));
         return CryptographicOperations.FixedTimeEquals(expected, Encoding.ASCII.GetBytes(signature));
     }
 
-    private string Sign(Guid materialId, long expires) =>
-        WebEncoders.Base64UrlEncode(HMACSHA256.HashData(key, Encoding.ASCII.GetBytes($"{materialId:N}.{expires.ToString(CultureInfo.InvariantCulture)}")));
+    private string Sign(string purpose, Guid id, long expires) =>
+        WebEncoders.Base64UrlEncode(HMACSHA256.HashData(key, Encoding.ASCII.GetBytes($"{purpose}.{id:N}.{expires.ToString(CultureInfo.InvariantCulture)}")));
 }

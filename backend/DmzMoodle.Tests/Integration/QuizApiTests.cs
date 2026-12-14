@@ -1,0 +1,180 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using DmzMoodle.Api.Endpoints;
+using DmzMoodle.Domain;
+
+namespace DmzMoodle.Tests.Integration;
+
+/// <summary>Quizze: anlegen, abgeben, automatisch und manuell bewerten, Fristen und Rechte.</summary>
+public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    private sealed record Setup(HttpClient Teacher, Guid CourseId, Guid SectionId);
+
+    private async Task<Setup> CourseAsync(bool publish = true)
+    {
+        var teacher = await factory.LoginAsync("lehrer");
+        var created = await teacher.PostAsJsonAsync("/api/v1/courses", new CourseRequest("Quizkurs " + Guid.NewGuid().ToString("N")[..6], null, CourseAudience.Community), Json.Options);
+        var course = (await created.Content.ReadFromJsonAsync<CourseDetailDto>(Json.Options))!;
+        if (publish) (await teacher.PostAsJsonAsync($"/api/v1/courses/{course.Id}/status", new StatusRequest(CourseStatus.Published), Json.Options)).EnsureSuccessStatusCode();
+        return new Setup(teacher, course.Id, course.Sections[0].Id);
+    }
+
+    private static QuizRequest Sample(DateTimeOffset? due = null, bool required = true) => new(
+        "Wiederholung Kapitel 1", "Kurz prüfen, was hängen geblieben ist.", required, due, true,
+        [
+            new QuestionInput(QuestionKind.SingleChoice, "Wie viele Pfeiler hat der Islam?", 2, [new("Drei", false), new("Fünf", true), new("Sieben", false)], null),
+            new QuestionInput(QuestionKind.MultipleChoice, "Welche sind Gebetszeiten?", 2, [new("Fajr", true), new("Asr", true), new("Mittag-Snack", false)], null),
+            new QuestionInput(QuestionKind.TrueFalse, "Die Sira ist die Prophetenbiografie.", 1, [new("Wahr", true), new("Falsch", false)], null),
+            new QuestionInput(QuestionKind.Text, "Erkläre Tajwid in einem Satz.", 3, null, "Regeln der Koranrezitation"),
+        ]);
+
+    private static async Task<QuizDetailDto> CreateAsync(Setup s, QuizRequest req)
+    {
+        var res = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes", req, Json.Options);
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return (await res.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+    }
+
+    private static string Url(Setup s, Guid quizId) => $"/api/v1/courses/{s.CourseId}/quizzes/{quizId}";
+
+    [Fact]
+    public async Task Schueler_sieht_keine_Loesungen_gibt_ab_und_Lehrkraft_bewertet_Textaufgabe()
+    {
+        var s = await CourseAsync();
+        var quiz = await CreateAsync(s, Sample());
+        Assert.Equal(8, quiz.MaxScore);
+
+        var (student, _) = await factory.RegisterStudentAsync("quiz" + Guid.NewGuid().ToString("N")[..6]);
+        var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!;
+        Assert.True(view.CanSubmit);
+        Assert.All(view.Questions.SelectMany(q => q.Options), o => Assert.Null(o.IsCorrect));
+        Assert.All(view.Questions, q => Assert.Null(q.SampleAnswer));
+
+        // Kurs zeigt das Quiz im Abschnitt, noch ohne Abgabe.
+        var course = (await student.GetFromJsonAsync<CourseDetailDto>($"/api/v1/courses/{s.CourseId}", Json.Options))!;
+        var summary = Assert.Single(course.Sections[0].Quizzes);
+        Assert.Null(summary.MySubmission);
+        Assert.Null(summary.SubmissionCount);
+
+        var q = view.Questions;
+        var answers = new List<AnswerInput>
+        {
+            new(q[0].Id, [q[0].Options[1].Id], null),                          // richtig: 2
+            new(q[1].Id, [q[1].Options[0].Id], null),                          // unvollständig: 0
+            new(q[2].Id, [q[2].Options[0].Id], null),                          // richtig: 1
+            new(q[3].Id, null, "Tajwid sind die Regeln für schönes Rezitieren."),
+        };
+        var submit = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest(answers), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
+        var done = (await submit.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.NotNull(done.MySubmission);
+        Assert.Equal(SubmissionStatus.AwaitingReview, done.MySubmission!.Status);
+        Assert.Equal(3, done.MySubmission.Score);
+        Assert.False(done.CanSubmit);
+        // Nach der Abgabe sieht man die Lösungen.
+        Assert.True(done.Questions[0].Options[1].IsCorrect);
+
+        // Zweite Abgabe: 409.
+        var again = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest(answers), Json.Options);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+
+        var list = (await s.Teacher.GetFromJsonAsync<List<SubmissionDto>>($"{Url(s, quiz.Id)}/submissions", Json.Options))!;
+        var sub = Assert.Single(list);
+        var grade = await s.Teacher.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[3].Id, 2)]), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, grade.StatusCode);
+        var graded = (await grade.Content.ReadFromJsonAsync<SubmissionDto>(Json.Options))!;
+        Assert.Equal(SubmissionStatus.Graded, graded.Status);
+        Assert.Equal(5, graded.Score);
+
+        // Zu viele Punkte und Bewertung durch Schüler: abgelehnt.
+        Assert.Equal(HttpStatusCode.BadRequest, (await s.Teacher.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[3].Id, 9)]), Json.Options)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[3].Id, 3)]), Json.Options)).StatusCode);
+
+        course = (await student.GetFromJsonAsync<CourseDetailDto>($"/api/v1/courses/{s.CourseId}", Json.Options))!;
+        Assert.Equal(SubmissionStatus.Graded, course.Sections[0].Quizzes[0].MySubmission!.Status);
+    }
+
+    [Fact]
+    public async Task Abgelaufene_Frist_versteckte_Quizze_und_Lehrkraft_geben_nicht_ab()
+    {
+        var s = await CourseAsync();
+        var overdue = await CreateAsync(s, Sample(DateTimeOffset.UtcNow.AddHours(-1)));
+        var (student, _) = await factory.RegisterStudentAsync("frist" + Guid.NewGuid().ToString("N")[..6]);
+        var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, overdue.Id), Json.Options))!;
+        Assert.False(view.CanSubmit);
+        var late = await student.PostAsJsonAsync($"{Url(s, overdue.Id)}/submissions", new SubmitRequest([]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
+
+        var teacherSubmit = await s.Teacher.PostAsJsonAsync($"{Url(s, overdue.Id)}/submissions", new SubmitRequest([]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, teacherSubmit.StatusCode);
+
+        var hidden = await CreateAsync(s, Sample() with { Visible = false });
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync(Url(s, hidden.Id))).StatusCode);
+        var course = (await student.GetFromJsonAsync<CourseDetailDto>($"/api/v1/courses/{s.CourseId}", Json.Options))!;
+        Assert.DoesNotContain(course.Sections[0].Quizzes, x => x.Id == hidden.Id);
+    }
+
+    [Fact]
+    public async Task Ungueltige_Fragen_und_Schueler_als_Autoren_werden_abgelehnt()
+    {
+        var s = await CourseAsync();
+        var noCorrect = new QuizRequest("Test", null, false, null, true,
+            [new QuestionInput(QuestionKind.SingleChoice, "Frage?", 1, [new("A", false), new("B", false)], null)]);
+        var res = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes", noCorrect, Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("Frage 1", await res.Content.ReadAsStringAsync());
+
+        var student = await factory.LoginAsync("schueler");
+        var denied = await student.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes", Sample(), Json.Options);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task Nach_Abgaben_bleiben_Fragen_fest_Frist_aendern_geht_und_Loeschen_raeumt_auf()
+    {
+        var s = await CourseAsync();
+        var quiz = await CreateAsync(s, Sample());
+        var (student, _) = await factory.RegisterStudentAsync("fest" + Guid.NewGuid().ToString("N")[..6]);
+        (await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([]), Json.Options)).EnsureSuccessStatusCode();
+
+        HttpRequestMessage Put(QuizRequest body, string version)
+        {
+            var r = new HttpRequestMessage(HttpMethod.Put, Url(s, quiz.Id)) { Content = JsonContent.Create(body, options: Json.Options) };
+            r.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(version));
+            return r;
+        }
+        var current = (await s.Teacher.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!;
+        Assert.True(current.HasSubmissions);
+        Assert.Equal(HttpStatusCode.BadRequest, (await s.Teacher.SendAsync(Put(Sample(), current.Version))).StatusCode);
+        var due = DateTimeOffset.UtcNow.AddDays(7);
+        var ok = await s.Teacher.SendAsync(Put(Sample(due, required: false) with { Questions = null }, current.Version));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        // Alte Version: 409.
+        Assert.Equal(HttpStatusCode.Conflict, (await s.Teacher.SendAsync(Put(Sample() with { Questions = null }, current.Version))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await s.Teacher.DeleteAsync(Url(s, quiz.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await s.Teacher.GetAsync(Url(s, quiz.Id))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Kurs_kopieren_uebernimmt_Quizze_ohne_Abgaben_und_Kurs_loeschen_geht_mit_Abgaben()
+    {
+        var s = await CourseAsync();
+        var quiz = await CreateAsync(s, Sample());
+        var (student, _) = await factory.RegisterStudentAsync("kopie" + Guid.NewGuid().ToString("N")[..6]);
+        (await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([]), Json.Options)).EnsureSuccessStatusCode();
+
+        var copy = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/copy", new CopyCourseRequest(null), Json.Options);
+        var copied = (await copy.Content.ReadFromJsonAsync<CourseDetailDto>(Json.Options))!;
+        var copiedQuiz = Assert.Single(copied.Sections[0].Quizzes);
+        Assert.Equal(0, copiedQuiz.SubmissionCount);
+        Assert.Equal(4, copiedQuiz.QuestionCount);
+
+        (await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/status", new StatusRequest(CourseStatus.Archived), Json.Options)).EnsureSuccessStatusCode();
+        var detail = (await s.Teacher.GetFromJsonAsync<CourseDetailDto>($"/api/v1/courses/{s.CourseId}", Json.Options))!;
+        var delete = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/courses/{s.CourseId}");
+        delete.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(detail.Version));
+        Assert.Equal(HttpStatusCode.NoContent, (await s.Teacher.SendAsync(delete)).StatusCode);
+    }
+}

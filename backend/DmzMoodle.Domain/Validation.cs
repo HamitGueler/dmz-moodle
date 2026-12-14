@@ -23,6 +23,27 @@ public static partial class Validation
     public const int UrlMax = 2000;
     /// <summary>Höchstgröße einer Datei (50 MB): genug für Skripte, Hörbeispiele und kurze Videos.</summary>
     public const long FileMaxBytes = 50L * 1024 * 1024;
+    public const long BannerImageMaxBytes = 5L * 1024 * 1024;
+    public const int QuizTitleMax = 120;
+    public const int QuizDescriptionMax = 2000;
+    public const int QuestionPromptMax = 2000;
+    public const int OptionTextMax = 500;
+    public const int AnswerTextMax = 4000;
+    public const int QuestionsMax = 50;
+    public const int OptionsMax = 10;
+    public const int PointsMax = 100;
+
+    /// <summary>Bannerfarben: ruhige Töne passend zu Marineblau und Beige, alle mit weißer Schrift lesbar (Kontrast ≥ 4,5:1).</summary>
+    public static readonly IReadOnlyList<string> BannerColors = ["#2F404C", "#3E6B73", "#5B4E7A", "#7A5A3A", "#2E6B47", "#1F5A8A", "#8A4B5C", "#4E5D2E"];
+
+    /// <summary>Erlaubte Bannerbilder.</summary>
+    public static readonly IReadOnlyDictionary<string, string> BannerImageTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        [".png"] = "image/png",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".webp"] = "image/webp",
+    };
 
     /// <summary>Erlaubte Dateitypen für Lernmaterial. Keine ausführbaren Dateien, kein HTML.</summary>
     public static readonly IReadOnlyDictionary<string, string> AllowedFileTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -152,6 +173,54 @@ public static partial class Validation
         if (clean.Length == 0) clean = "datei";
         return clean.Length <= 120 ? clean : string.Concat(clean.AsSpan(0, 100), Path.GetExtension(clean));
     }
+
+    public static string? BannerColorError(string? color) =>
+        color is null || BannerColors.Contains(color.ToUpperInvariant()) ? null : "Bitte eine Farbe aus der Auswahl nehmen.";
+
+    public static string? BannerImageError(string? fileName, long size)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || size <= 0) return "Bitte ein Bild auswählen.";
+        if (size > BannerImageMaxBytes) return "Das Bild ist zu groß (höchstens 5 MB).";
+        return BannerImageTypes.ContainsKey(Path.GetExtension(fileName)) ? null : "Bitte ein Bild im Format PNG, JPEG oder WebP wählen.";
+    }
+
+    public static string? QuizTitleError(string? title)
+    {
+        var trimmed = title?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0) return "Bitte einen Titel für das Quiz angeben.";
+        return trimmed.Length > QuizTitleMax ? $"Der Titel darf höchstens {QuizTitleMax} Zeichen haben." : null;
+    }
+
+    /// <summary>Prüft eine Frage; position ist 1-basiert für die Meldung („Frage 3: …“).</summary>
+    public static string? QuestionError(int position, QuestionKind kind, string? prompt, int points, IReadOnlyList<(string? Text, bool Correct)> options)
+    {
+        var prefix = $"Frage {position}: ";
+        if (!Enum.IsDefined(kind)) return prefix + "Unbekannter Fragetyp.";
+        var p = prompt?.Trim() ?? string.Empty;
+        if (p.Length == 0) return prefix + "Bitte eine Frage eingeben.";
+        if (p.Length > QuestionPromptMax) return prefix + $"Die Frage darf höchstens {QuestionPromptMax} Zeichen haben.";
+        if (points < 0 || points > PointsMax) return prefix + $"Punkte müssen zwischen 0 und {PointsMax} liegen.";
+        if (kind == QuestionKind.Text) return options.Count == 0 ? null : prefix + "Textaufgaben haben keine Antwortoptionen.";
+        if (options.Any(o => string.IsNullOrWhiteSpace(o.Text))) return prefix + "Bitte alle Antwortoptionen ausfüllen.";
+        if (options.Any(o => o.Text!.Trim().Length > OptionTextMax)) return prefix + $"Eine Antwort darf höchstens {OptionTextMax} Zeichen haben.";
+        var correct = options.Count(o => o.Correct);
+        return kind switch
+        {
+            QuestionKind.TrueFalse when options.Count != 2 || correct != 1 => prefix + "Bitte „Wahr“ oder „Falsch“ als richtige Antwort wählen.",
+            QuestionKind.SingleChoice when options.Count < 2 || options.Count > OptionsMax => prefix + $"Bitte 2 bis {OptionsMax} Antwortoptionen angeben.",
+            QuestionKind.SingleChoice when correct != 1 => prefix + "Bitte genau eine richtige Antwort markieren.",
+            QuestionKind.MultipleChoice when options.Count < 2 || options.Count > OptionsMax => prefix + $"Bitte 2 bis {OptionsMax} Antwortoptionen angeben.",
+            QuestionKind.MultipleChoice when correct < 1 => prefix + "Bitte mindestens eine richtige Antwort markieren.",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Automatische Bewertung: volle Punkte nur bei genau den richtigen Optionen (bei Mehrfachauswahl
+    /// alle richtigen und keine falsche), sonst 0. Textaufgaben: null (manuell).
+    /// </summary>
+    public static int? AutoScore(QuestionKind kind, int points, IReadOnlyCollection<Guid> correct, IReadOnlyCollection<Guid> selected) =>
+        kind == QuestionKind.Text ? null : correct.Count == selected.Count && correct.All(selected.Contains) ? points : 0;
 
     /// <summary>Gemeinschaftscode: genau vier Ziffern.</summary>
     public static bool IsCommunityCode(string? code) => code is { Length: 4 } && code.All(char.IsAsciiDigit);

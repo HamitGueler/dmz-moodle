@@ -73,3 +73,16 @@ public static class CourseAccess
     /// <summary>Sichtbare Abschnitte: Verwaltende sehen alle, Schüler nur sichtbare.</summary>
     public static bool CanSeeSection(bool canManage, bool sectionVisible) => canManage || sectionVisible;
 }
+
+/// <summary>Regeln für Quizze (README, Abschnitt 5 „Quizze“).</summary>
+public static class QuizRules
+{
+    /// <summary>Verwaltende sehen alles; Teilnehmende nur sichtbare Quizze in sichtbaren Abschnitten.</summary>
+    public static bool CanSee(bool canManage, bool sectionVisible, bool quizVisible) => canManage || (sectionVisible && quizVisible);
+
+    public static bool IsOverdue(DateTimeOffset? dueAt, DateTimeOffset now) => dueAt is { } due && now > due;
+
+    /// <summary>Abgeben: nicht als Kursleitung, nur einmal, nur sichtbar, im veröffentlichten Kurs und vor der Frist.</summary>
+    public static bool CanSubmit(bool canManage, CourseStatus status, bool quizVisible, DateTimeOffset? dueAt, DateTimeOffset now, bool alreadySubmitted) =>
+        !canManage && !alreadySubmitted && quizVisible && status == CourseStatus.Published && !IsOverdue(dueAt, now);
+}

@@ -55,6 +55,11 @@ public sealed class Course
     /// <summary>Optimistische Sperre: wird bei jeder Änderung neu gesetzt und als ETag ausgeliefert.</summary>
     public Guid Version { get; set; } = Guid.NewGuid();
     public CourseAudience Audience { get; set; } = CourseAudience.Enrolled;
+    /// <summary>Bannerfarbe aus der festen Palette (Validation.BannerColors); null = automatisch aus der ID.</summary>
+    public string? BannerColor { get; set; }
+    /// <summary>Bannerbild im Dateispeicher (nur PNG, JPEG, WebP); null = kein Bild.</summary>
+    public string? BannerImageKey { get; set; }
+    public string? BannerImageType { get; set; }
 
     public List<CourseMember> Members { get; set; } = [];
     public List<Section> Sections { get; set; } = [];
@@ -83,6 +88,103 @@ public sealed class Section
     public bool Visible { get; set; } = true;
     public Guid Version { get; set; } = Guid.NewGuid();
     public List<Material> Materials { get; set; } = [];
+    public List<Quiz> Quizzes { get; set; } = [];
+}
+
+/// <summary>Quiz bzw. Aufgabenblatt in einem Abschnitt. Erst nach „Sichtbar“ für Teilnehmende.</summary>
+public sealed class Quiz
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid SectionId { get; set; }
+    public required string Title { get; set; }
+    public string Description { get; set; } = string.Empty;
+    /// <summary>Pflicht (true) oder freiwillig.</summary>
+    public bool Required { get; set; }
+    /// <summary>Abgabefrist; null = keine Frist.</summary>
+    public DateTimeOffset? DueAt { get; set; }
+    public bool Visible { get; set; }
+    public int Position { get; set; }
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+    public List<QuizQuestion> Questions { get; set; } = [];
+    public List<QuizSubmission> Submissions { get; set; } = [];
+}
+
+public sealed class QuizQuestion
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid QuizId { get; set; }
+    public QuestionKind Kind { get; set; }
+    public required string Prompt { get; set; }
+    public int Points { get; set; } = 1;
+    public int Position { get; set; }
+    /// <summary>Musterlösung für Textaufgaben (nur für Lehrkräfte und nach der Abgabe sichtbar).</summary>
+    public string? SampleAnswer { get; set; }
+    public List<QuizOption> Options { get; set; } = [];
+}
+
+public sealed class QuizOption
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid QuestionId { get; set; }
+    public required string Text { get; set; }
+    public bool IsCorrect { get; set; }
+    public int Position { get; set; }
+}
+
+/// <summary>Abgabe einer Person; je Quiz und Person höchstens eine (eindeutiger Index).</summary>
+public sealed class QuizSubmission
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid QuizId { get; set; }
+    public Guid UserId { get; set; }
+    public DateTimeOffset SubmittedAt { get; set; }
+    public SubmissionStatus Status { get; set; }
+    /// <summary>Erreichte Punkte; bei AwaitingReview nur die schon bewerteten.</summary>
+    public int Score { get; set; }
+    public int MaxScore { get; set; }
+    public DateTimeOffset? GradedAt { get; set; }
+    public Guid? GradedById { get; set; }
+    public User? User { get; set; }
+    public List<QuizAnswer> Answers { get; set; } = [];
+}
+
+/// <summary>
+/// Antwort auf eine Frage. Gewählte Optionen als Liste von IDs in einer Spalte: Abgaben sind
+/// unveränderliche Momentaufnahmen, und Fragen lassen sich nach der ersten Abgabe nicht mehr ändern.
+/// </summary>
+public sealed class QuizAnswer
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid SubmissionId { get; set; }
+    public Guid QuestionId { get; set; }
+    public string SelectedOptionIds { get; set; } = string.Empty;
+    public string? Text { get; set; }
+    /// <summary>null = noch nicht bewertet (Textaufgabe).</summary>
+    public int? Points { get; set; }
+}
+
+/// <summary>Fehler aus den Apps (zentrales Fehlerprotokoll, README Abschnitt 8). Bereinigt gespeichert.</summary>
+public sealed class ClientError
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public DateTimeOffset ReceivedAt { get; set; }
+    public DateTimeOffset At { get; set; }
+    public Guid? UserId { get; set; }
+    public string UserName { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
+    public required string Source { get; set; }
+    public required string Name { get; set; }
+    public required string Message { get; set; }
+    public string? Stack { get; set; }
+    public string? ComponentStack { get; set; }
+    public bool Fatal { get; set; }
+    public string? Action { get; set; }
+    public int? Status { get; set; }
+    public string? Platform { get; set; }
+    public string? AppVersion { get; set; }
 }
 
 /// <summary>

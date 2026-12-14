@@ -23,4 +23,7 @@ public sealed class AuthOptions
 
     /// <summary>Anmelde- und Registrierungsversuche je IP und Minute.</summary>
     public int AuthRequestsPerMinute { get; set; } = 10;
+
+    /// <summary>Fehlermeldungen der App je Konto und Minute.</summary>
+    public int ClientErrorsPerMinute { get; set; } = 30;
 }

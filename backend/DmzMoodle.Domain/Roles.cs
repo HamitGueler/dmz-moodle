@@ -52,3 +52,19 @@ public enum MaterialKind
     Link = 1,
     File = 2,
 }
+
+/// <summary>Fragetypen im Quiz. Lückentext und Zuordnung folgen später.</summary>
+public enum QuestionKind
+{
+    SingleChoice = 0,
+    MultipleChoice = 1,
+    TrueFalse = 2,
+    Text = 3,
+}
+
+/// <summary>Stand einer Abgabe: automatisch bewertet oder wartet auf Bewertung von Freitext-Antworten.</summary>
+public enum SubmissionStatus
+{
+    AwaitingReview = 0,
+    Graded = 1,
+}

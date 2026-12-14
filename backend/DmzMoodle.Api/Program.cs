@@ -17,6 +17,7 @@ builder.AddDmzAuth();
 var storage = builder.Configuration.GetSection(StorageOptions.Section).Get<StorageOptions>() ?? new StorageOptions();
 builder.Services.AddSingleton<IFileStore>(new LocalFileStore(Path.GetFullPath(storage.LocalPath, builder.Environment.ContentRootPath)));
 builder.Services.AddSingleton<FileLinks>();
+builder.Services.AddHostedService<ClientErrorCleanup>();
 builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
 
 // Erlaubte Web-Ursprünge (z. B. GitHub Pages, Expo-Webserver). Leer = keine fremden Ursprünge.
@@ -53,6 +54,10 @@ api.MapAdminEndpoints();
 api.MapCourseEndpoints();
 api.MapCircleEndpoints();
 api.MapMaterialEndpoints();
+api.MapBannerEndpoints();
+api.MapQuizEndpoints();
+api.MapUserSearchEndpoints();
+api.MapClientErrorEndpoints();
 
 await Database.InitializeDatabaseAsync(app.Services);
 await AuthSetup.SeedAsync(app.Services, app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"));

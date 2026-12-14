@@ -20,6 +20,7 @@ namespace DmzMoodle.Api.Auth;
 public static class AuthSetup
 {
     public const string AuthRateLimit = "auth";
+    public const string ClientErrorRateLimit = "client-errors";
 
     public static void AddDmzAuth(this WebApplicationBuilder builder)
     {
@@ -86,6 +87,10 @@ public static class AuthSetup
             o.AddPolicy(AuthRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unbekannt",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(1, options.AuthRequestsPerMinute), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            // Fehlermeldungen je Konto, damit eine fehlerhafte App das Protokoll nicht flutet.
+            o.AddPolicy(ClientErrorRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ctx.User.FindFirst(DmzClaims.Subject)?.Value ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unbekannt",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(1, options.ClientErrorsPerMinute), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
     }
 

@@ -1,0 +1,334 @@
+using DmzMoodle.Api.Auth;
+using DmzMoodle.Api.Data;
+using DmzMoodle.Api.Infrastructure;
+using DmzMoodle.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace DmzMoodle.Api.Endpoints;
+
+public sealed record SubmissionSummaryDto(SubmissionStatus Status, int Score, int MaxScore, DateTimeOffset SubmittedAt);
+
+public sealed record QuizSummaryDto(
+    Guid Id, string Title, bool Required, DateTimeOffset? DueAt, bool Visible, int QuestionCount, int MaxScore,
+    SubmissionSummaryDto? MySubmission, int? SubmissionCount, int? AwaitingReviewCount);
+
+/// <summary>Option; IsCorrect nur für Verwaltende oder nach der eigenen Abgabe, sonst null.</summary>
+public sealed record OptionDto(Guid Id, string Text, bool? IsCorrect);
+public sealed record QuestionDto(Guid Id, QuestionKind Kind, string Prompt, int Points, IReadOnlyList<OptionDto> Options, string? SampleAnswer);
+public sealed record AnswerDto(Guid QuestionId, IReadOnlyList<Guid> OptionIds, string? Text, int? Points);
+public sealed record SubmissionDto(
+    Guid Id, Guid UserId, string DisplayName, string Username, SubmissionStatus Status, int Score, int MaxScore,
+    DateTimeOffset SubmittedAt, DateTimeOffset? GradedAt, IReadOnlyList<AnswerDto> Answers);
+
+public sealed record QuizDetailDto(
+    Guid Id, Guid SectionId, string Title, string Description, bool Required, DateTimeOffset? DueAt, bool Visible,
+    int MaxScore, IReadOnlyList<QuestionDto> Questions, bool CanManage, bool CanSubmit, bool HasSubmissions,
+    SubmissionDto? MySubmission, string Version);
+
+public sealed record OptionInput(string? Text, bool Correct);
+public sealed record QuestionInput(QuestionKind Kind, string? Prompt, int? Points, IReadOnlyList<OptionInput>? Options, string? SampleAnswer);
+/// <summary>Questions null = Fragen unverändert lassen (z. B. nur Sichtbarkeit oder Frist ändern).</summary>
+public sealed record QuizRequest(string? Title, string? Description, bool Required, DateTimeOffset? DueAt, bool Visible, IReadOnlyList<QuestionInput>? Questions);
+public sealed record AnswerInput(Guid QuestionId, IReadOnlyList<Guid>? OptionIds, string? Text);
+public sealed record SubmitRequest(IReadOnlyList<AnswerInput>? Answers);
+public sealed record GradeInput(Guid QuestionId, int Points);
+public sealed record GradeRequest(IReadOnlyList<GradeInput>? Grades);
+
+/// <summary>
+/// Quizze und Aufgaben je Abschnitt (README, Abschnitt 5 „Quizze“). Lehrkräfte erstellen und bewerten,
+/// Teilnehmende geben einmal ab. Automatische Bewertung für Auswahlfragen, Textaufgaben manuell.
+/// Rechte über <see cref="CourseAccess"/> und <see cref="QuizRules"/>.
+/// </summary>
+public static class QuizEndpoints
+{
+    private const string QuizNotFound = "Quiz nicht gefunden.";
+
+    public static void MapQuizEndpoints(this IEndpointRouteBuilder api)
+    {
+        var group = api.MapGroup("/courses/{id:guid}").WithTags("Quizze").RequireAuthorization(Policies.SignedIn);
+        group.MapPost("/sections/{sectionId:guid}/quizzes", Create);
+        group.MapGet("/quizzes/{quizId:guid}", Get);
+        group.MapPut("/quizzes/{quizId:guid}", Update);
+        group.MapDelete("/quizzes/{quizId:guid}", Delete);
+        group.MapPost("/quizzes/{quizId:guid}/submissions", Submit);
+        group.MapGet("/quizzes/{quizId:guid}/submissions", ListSubmissions);
+        group.MapPut("/quizzes/{quizId:guid}/submissions/{submissionId:guid}/grades", Grade);
+    }
+
+    // ---------- Laden ----------
+
+    private sealed record Loaded(CourseEndpoints.Access Access, Section Section, Quiz Quiz);
+
+    private static async Task<(Loaded? Value, IResult? Error)> LoadAsync(AppDbContext db, Guid id, Guid quizId, HttpContext http, CancellationToken ct, bool tracked = false)
+    {
+        var access = await CourseEndpoints.LoadAsync(db, id, http, ct);
+        if (access is null) return (null, Problems.NotFound("Kurs nicht gefunden."));
+        var query = db.Quizzes.Include(q => q.Questions).ThenInclude(q => q.Options).AsSplitQuery();
+        var quiz = await (tracked ? query : query.AsNoTracking()).FirstOrDefaultAsync(q => q.Id == quizId, ct);
+        var section = quiz is null ? null : await db.Sections.AsNoTracking().FirstOrDefaultAsync(s => s.Id == quiz.SectionId && s.CourseId == id, ct);
+        // Unsichtbare Quizze und Abschnitte gibt es für Teilnehmende nicht.
+        if (quiz is null || section is null || !QuizRules.CanSee(access.CanManage, section.Visible, quiz.Visible))
+            return (null, Problems.NotFound(QuizNotFound));
+        return (new Loaded(access, section, quiz), null);
+    }
+
+    private static int MaxScore(Quiz quiz) => quiz.Questions.Sum(q => q.Points);
+
+    /// <summary>Kurzfassungen für die Abschnitte der Kursseite (eine Abfrage für alle Abschnitte).</summary>
+    internal static async Task<Dictionary<Guid, List<QuizSummaryDto>>> SummariesAsync(AppDbContext db, IReadOnlyCollection<Guid> sectionIds, Guid userId, bool canManage, CancellationToken ct)
+    {
+        var quizzes = await db.Quizzes.AsNoTracking()
+            .Where(q => sectionIds.Contains(q.SectionId) && (canManage || q.Visible))
+            .OrderBy(q => q.Position)
+            .Select(q => new
+            {
+                q.Id,
+                q.SectionId,
+                q.Title,
+                q.Required,
+                q.DueAt,
+                q.Visible,
+                QuestionCount = q.Questions.Count,
+                MaxScore = q.Questions.Sum(x => x.Points),
+                Mine = q.Submissions.Where(s => s.UserId == userId).Select(s => new SubmissionSummaryDto(s.Status, s.Score, s.MaxScore, s.SubmittedAt)).FirstOrDefault(),
+                Submissions = q.Submissions.Count,
+                Awaiting = q.Submissions.Count(s => s.Status == SubmissionStatus.AwaitingReview),
+            })
+            .ToListAsync(ct);
+        return quizzes
+            .GroupBy(q => q.SectionId)
+            .ToDictionary(g => g.Key, g => g.Select(q => new QuizSummaryDto(
+                q.Id, q.Title, q.Required, q.DueAt, q.Visible, q.QuestionCount, q.MaxScore, q.Mine,
+                canManage ? q.Submissions : null, canManage ? q.Awaiting : null)).ToList());
+    }
+
+    private static async Task<QuizDetailDto> DetailAsync(AppDbContext db, Loaded l, TimeProvider time, CancellationToken ct)
+    {
+        var quiz = l.Quiz;
+        var manage = l.Access.CanManage;
+        var mine = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User)
+            .FirstOrDefaultAsync(s => s.QuizId == quiz.Id && s.UserId == l.Access.User.Id, ct);
+        var reveal = manage || mine is not null;
+        var questions = quiz.Questions.OrderBy(q => q.Position).Select(q => new QuestionDto(
+            q.Id, q.Kind, q.Prompt, q.Points,
+            q.Options.OrderBy(o => o.Position).Select(o => new OptionDto(o.Id, o.Text, reveal ? o.IsCorrect : null)).ToList(),
+            reveal ? q.SampleAnswer : null)).ToList();
+        var hasSubmissions = manage && await db.QuizSubmissions.AnyAsync(s => s.QuizId == quiz.Id, ct);
+        var canSubmit = QuizRules.CanSubmit(manage, l.Access.Course.Status, quiz.Visible, quiz.DueAt, time.GetUtcNow(), mine is not null);
+        return new QuizDetailDto(quiz.Id, quiz.SectionId, quiz.Title, quiz.Description, quiz.Required, quiz.DueAt, quiz.Visible,
+            MaxScore(quiz), questions, manage, canSubmit, hasSubmissions, mine is null ? null : ToDto(mine), ETags.Format(quiz.Version));
+    }
+
+    private static SubmissionDto ToDto(QuizSubmission s) => new(
+        s.Id, s.UserId, s.User?.DisplayName ?? string.Empty, s.User?.Username ?? string.Empty, s.Status, s.Score, s.MaxScore, s.SubmittedAt, s.GradedAt,
+        s.Answers.Select(a => new AnswerDto(a.QuestionId, ParseIds(a.SelectedOptionIds), a.Text, a.Points)).ToList());
+
+    private static List<Guid> ParseIds(string value) =>
+        value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => Guid.TryParse(v, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList();
+
+    // ---------- Anlegen und ändern ----------
+
+    private static IResult? Validate(QuizRequest req)
+    {
+        if (Validation.QuizTitleError(req.Title) is { } titleError) return Problems.BadRequest(titleError);
+        if ((req.Description?.Length ?? 0) > Validation.QuizDescriptionMax) return Problems.BadRequest($"Die Beschreibung darf höchstens {Validation.QuizDescriptionMax} Zeichen haben.");
+        if (req.Questions is null) return null;
+        if (req.Questions.Count == 0) return Problems.BadRequest("Bitte mindestens eine Frage anlegen.");
+        if (req.Questions.Count > Validation.QuestionsMax) return Problems.BadRequest($"Höchstens {Validation.QuestionsMax} Fragen je Quiz.");
+        for (var i = 0; i < req.Questions.Count; i++)
+        {
+            var q = req.Questions[i];
+            var options = (q.Options ?? []).Select(o => (o.Text, o.Correct)).ToList();
+            if (Validation.QuestionError(i + 1, q.Kind, q.Prompt, q.Points ?? 1, options) is { } error) return Problems.BadRequest(error);
+            if ((q.SampleAnswer?.Length ?? 0) > Validation.AnswerTextMax) return Problems.BadRequest($"Frage {i + 1}: Die Musterlösung ist zu lang.");
+        }
+        return null;
+    }
+
+    private static List<QuizQuestion> BuildQuestions(IReadOnlyList<QuestionInput> input) =>
+        input.Select((q, i) => new QuizQuestion
+        {
+            Kind = q.Kind,
+            Prompt = q.Prompt!.Trim(),
+            Points = q.Points ?? 1,
+            Position = i,
+            SampleAnswer = q.Kind == QuestionKind.Text && !string.IsNullOrWhiteSpace(q.SampleAnswer) ? q.SampleAnswer.Trim() : null,
+            Options = q.Kind == QuestionKind.Text ? [] : (q.Options ?? []).Select((o, n) => new QuizOption { Text = o.Text!.Trim(), IsCorrect = o.Correct, Position = n }).ToList(),
+        }).ToList();
+
+    private static async Task<IResult> Create(Guid id, Guid sectionId, QuizRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var access = await CourseEndpoints.LoadAsync(db, id, http, ct);
+        if (access is null) return Problems.NotFound("Kurs nicht gefunden.");
+        if (!access.CanEditContent) return Problems.Forbidden();
+        if (!await db.Sections.AnyAsync(s => s.Id == sectionId && s.CourseId == id, ct)) return Problems.NotFound("Abschnitt nicht gefunden.");
+        if (req.Questions is null) return Problems.BadRequest("Bitte mindestens eine Frage anlegen.");
+        if (Validate(req) is { } invalid) return invalid;
+        var now = time.GetUtcNow();
+        var position = (await db.Quizzes.Where(q => q.SectionId == sectionId).Select(q => (int?)q.Position).MaxAsync(ct) ?? -1) + 1;
+        var quiz = new Quiz
+        {
+            SectionId = sectionId,
+            Title = req.Title!.Trim(),
+            Description = req.Description?.Trim() ?? string.Empty,
+            Required = req.Required,
+            DueAt = req.DueAt,
+            Visible = req.Visible,
+            Position = position,
+            CreatedById = access.User.Id,
+            CreatedAt = now,
+            UpdatedAt = now,
+            Questions = BuildQuestions(req.Questions),
+        };
+        db.Quizzes.Add(quiz);
+        CourseEndpoints.Touch(access.Course, time);
+        Audit.Add(db, time, access.User.Id, "quiz.created", "quiz", quiz.Id, quiz.Title);
+        if (!await CourseEndpoints.TrySaveAsync(db, ct)) return Problems.Conflict();
+        ETags.Set(http, quiz.Version);
+        var section = await db.Sections.AsNoTracking().FirstAsync(s => s.Id == sectionId, ct);
+        return Results.Created($"/api/v1/courses/{id}/quizzes/{quiz.Id}", await DetailAsync(db, new Loaded(access, section, quiz), time, ct));
+    }
+
+    private static async Task<IResult> Get(Guid id, Guid quizId, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct);
+        if (error is not null) return error;
+        ETags.Set(http, l!.Quiz.Version);
+        return Results.Ok(await DetailAsync(db, l, time, ct));
+    }
+
+    private static async Task<IResult> Update(Guid id, Guid quizId, QuizRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct, tracked: true);
+        if (error is not null) return error;
+        if (!l!.Access.CanEditContent) return Problems.Forbidden();
+        if (!ETags.Matches(http, l.Quiz.Version)) return Problems.Conflict();
+        if (Validate(req) is { } invalid) return invalid;
+        var quiz = l.Quiz;
+        if (req.Questions is not null)
+        {
+            // Nach der ersten Abgabe bleiben die Fragen fest, sonst stimmen Bewertungen nicht mehr.
+            if (await db.QuizSubmissions.AnyAsync(s => s.QuizId == quizId, ct))
+                return Problems.BadRequest("Es gibt schon Abgaben. Fragen lassen sich nicht mehr ändern; Titel, Frist, Pflicht und Sichtbarkeit schon.");
+            db.QuizQuestions.RemoveRange(quiz.Questions);
+            quiz.Questions = BuildQuestions(req.Questions);
+            foreach (var q in quiz.Questions) q.QuizId = quiz.Id;
+            db.QuizQuestions.AddRange(quiz.Questions);
+        }
+        quiz.Title = req.Title!.Trim();
+        quiz.Description = req.Description?.Trim() ?? string.Empty;
+        quiz.Required = req.Required;
+        quiz.DueAt = req.DueAt;
+        quiz.Visible = req.Visible;
+        quiz.UpdatedAt = time.GetUtcNow();
+        quiz.Version = Guid.NewGuid();
+        CourseEndpoints.Touch(l.Access.Course, time);
+        Audit.Add(db, time, l.Access.User.Id, "quiz.updated", "quiz", quizId, quiz.Title);
+        if (!await CourseEndpoints.TrySaveAsync(db, ct)) return Problems.Conflict();
+        ETags.Set(http, quiz.Version);
+        return Results.Ok(await DetailAsync(db, l, time, ct));
+    }
+
+    private static async Task<IResult> Delete(Guid id, Guid quizId, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct, tracked: true);
+        if (error is not null) return error;
+        if (!l!.Access.CanEditContent) return Problems.Forbidden();
+        // Abgaben zuerst: Antworten verweisen ohne Kaskade auf Fragen.
+        await db.QuizAnswers.Where(a => db.QuizSubmissions.Any(s => s.Id == a.SubmissionId && s.QuizId == quizId)).ExecuteDeleteAsync(ct);
+        db.Quizzes.Remove(l.Quiz);
+        CourseEndpoints.Touch(l.Access.Course, time);
+        Audit.Add(db, time, l.Access.User.Id, "quiz.deleted", "quiz", quizId, l.Quiz.Title);
+        if (!await CourseEndpoints.TrySaveAsync(db, ct)) return Problems.Conflict();
+        return Results.NoContent();
+    }
+
+    // ---------- Abgeben und bewerten ----------
+
+    private static async Task<IResult> Submit(Guid id, Guid quizId, SubmitRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct);
+        if (error is not null) return error;
+        var quiz = l!.Quiz;
+        var user = l.Access.User;
+        var now = time.GetUtcNow();
+        var already = await db.QuizSubmissions.AnyAsync(s => s.QuizId == quizId && s.UserId == user.Id, ct);
+        if (l.Access.CanManage) return Problems.BadRequest("Als Kursleitung kannst du das Quiz ansehen, aber nicht abgeben.");
+        if (already) return Problems.Conflict("Du hast dieses Quiz schon abgegeben.");
+        if (QuizRules.IsOverdue(quiz.DueAt, now)) return Problems.BadRequest("Die Frist ist abgelaufen. Eine Abgabe ist nicht mehr möglich.");
+        if (!QuizRules.CanSubmit(false, l.Access.Course.Status, quiz.Visible, quiz.DueAt, now, false)) return Problems.BadRequest("Dieses Quiz nimmt gerade keine Abgaben an.");
+
+        var answers = (req.Answers ?? []).GroupBy(a => a.QuestionId).ToDictionary(g => g.Key, g => g.First());
+        if (answers.Keys.Any(k => quiz.Questions.All(q => q.Id != k))) return Problems.BadRequest("Die Fragen haben sich geändert. Bitte das Quiz neu laden.");
+        var submission = new QuizSubmission { QuizId = quizId, UserId = user.Id, SubmittedAt = now, MaxScore = MaxScore(quiz) };
+        foreach (var q in quiz.Questions.OrderBy(q => q.Position))
+        {
+            answers.TryGetValue(q.Id, out var a);
+            var selected = (a?.OptionIds ?? []).Distinct().ToList();
+            if (selected.Any(o => q.Options.All(x => x.Id != o))) return Problems.BadRequest("Die Fragen haben sich geändert. Bitte das Quiz neu laden.");
+            if (q.Kind is QuestionKind.SingleChoice or QuestionKind.TrueFalse && selected.Count > 1) return Problems.BadRequest($"„{Short(q.Prompt)}“: Bitte nur eine Antwort wählen.");
+            var text = q.Kind == QuestionKind.Text ? a?.Text?.Trim() : null;
+            if ((text?.Length ?? 0) > Validation.AnswerTextMax) return Problems.BadRequest($"„{Short(q.Prompt)}“: Die Antwort darf höchstens {Validation.AnswerTextMax} Zeichen haben.");
+            var correct = q.Options.Where(o => o.IsCorrect).Select(o => o.Id).ToList();
+            // Leere Textantwort gibt sofort 0 Punkte; sonst bewertet die Lehrkraft.
+            var points = q.Kind == QuestionKind.Text ? (string.IsNullOrEmpty(text) ? 0 : null) : Validation.AutoScore(q.Kind, q.Points, correct, selected);
+            submission.Answers.Add(new QuizAnswer { QuestionId = q.Id, SelectedOptionIds = string.Join(',', selected.Select(s => s.ToString("N"))), Text = string.IsNullOrEmpty(text) ? null : text, Points = points });
+        }
+        Rescore(submission);
+        db.QuizSubmissions.Add(submission);
+        Audit.Add(db, time, user.Id, "quiz.submitted", "quiz", quizId, $"{submission.Score}/{submission.MaxScore}");
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Doppelte Abgabe aus zwei Fenstern: eindeutiger Index greift.
+            return Problems.Conflict("Du hast dieses Quiz schon abgegeben.");
+        }
+        return Results.Ok(await DetailAsync(db, l, time, ct));
+    }
+
+    private static string Short(string text) => text.Length <= 40 ? text : string.Concat(text.AsSpan(0, 39), "…");
+
+    private static void Rescore(QuizSubmission s)
+    {
+        s.Score = s.Answers.Sum(a => a.Points ?? 0);
+        s.Status = s.Answers.Any(a => a.Points is null) ? SubmissionStatus.AwaitingReview : SubmissionStatus.Graded;
+    }
+
+    private static async Task<IResult> ListSubmissions(Guid id, Guid quizId, HttpContext http, AppDbContext db, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct);
+        if (error is not null) return error;
+        if (!l!.Access.CanManage) return Problems.Forbidden();
+        var list = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User)
+            .Where(s => s.QuizId == quizId).OrderBy(s => s.Status).ThenBy(s => s.User!.DisplayName).ToListAsync(ct);
+        return Results.Ok(list.Select(ToDto).ToList());
+    }
+
+    private static async Task<IResult> Grade(Guid id, Guid quizId, Guid submissionId, GradeRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct);
+        if (error is not null) return error;
+        // Bewerten auch in archivierten Kursen: das ist Nacharbeit, keine Inhaltsänderung.
+        if (!l!.Access.CanManage) return Problems.Forbidden();
+        var submission = await db.QuizSubmissions.Include(s => s.Answers).Include(s => s.User).FirstOrDefaultAsync(s => s.Id == submissionId && s.QuizId == quizId, ct);
+        if (submission is null) return Problems.NotFound("Abgabe nicht gefunden.");
+        foreach (var g in req.Grades ?? [])
+        {
+            var question = l.Quiz.Questions.FirstOrDefault(q => q.Id == g.QuestionId);
+            var answer = submission.Answers.FirstOrDefault(a => a.QuestionId == g.QuestionId);
+            if (question is null || answer is null) return Problems.BadRequest("Unbekannte Frage.");
+            if (question.Kind != QuestionKind.Text) return Problems.BadRequest("Auswahlfragen werden automatisch bewertet.");
+            if (g.Points < 0 || g.Points > question.Points) return Problems.BadRequest($"„{Short(question.Prompt)}“: 0 bis {question.Points} Punkte.");
+            answer.Points = g.Points;
+        }
+        Rescore(submission);
+        submission.GradedAt = time.GetUtcNow();
+        submission.GradedById = l.Access.User.Id;
+        Audit.Add(db, time, l.Access.User.Id, "quiz.graded", "submission", submissionId, $"{submission.Score}/{submission.MaxScore}");
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(ToDto(submission));
+    }
+}

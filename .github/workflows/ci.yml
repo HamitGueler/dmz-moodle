@@ -1,0 +1,240 @@
+name: Validate
+# Prüft jede Änderung (README, Abschnitt 11 „CI/CD“): Lint, Typprüfung, Tests mit Coverage für App
+# und Backend, Ablauftests der ganzen App und Web-E2E im Browser gegen das echte Backend.
+# Pull Requests: Pfad-Filter, damit nur der geänderte Teil läuft. "validate" ist der Pflicht-Check.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+  pull_request:
+    paths-ignore: ['**/*.md']
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      mobile: ${{ steps.filter.outputs.mobile }}
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - id: filter
+        name: Geänderte Bereiche ermitteln
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then
+            echo "mobile=true" >> "$GITHUB_OUTPUT"; echo "backend=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(for p in 1 2 3; do gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100&page=$p" --jq '.[].filename'; done)
+          count=$(echo "$files" | grep -c . || true)
+          ci=$(echo "$files" | grep -c '^\.github/workflows/ci\.yml$' || true)
+          # Mehr als 300 Dateien (API-Grenze) oder geänderte Pipeline: sicherheitshalber alles.
+          if [ "$count" -ge 300 ] || [ "$ci" -gt 0 ]; then all=1; else all=0; fi
+          m=$(echo "$files" | grep -c '^mobile/' || true); b=$(echo "$files" | grep -c '^backend/' || true)
+          echo "mobile=$([ $all = 1 ] || [ $m -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "backend=$([ $all = 1 ] || [ $b -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+  mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout (SHA-256-Repository)
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: node_modules aus dem Cache
+        id: modules
+        uses: actions/cache@v4
+        with:
+          path: mobile/node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('mobile/package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit-Tests mit Coverage
+        run: npm test -- --ci --coverage
+      - name: Ablauftests der ganzen App (Expo Router, Vorschau-Server)
+        run: npm run test:flows -- --ci
+      - name: Coverage-Bericht (App)
+        if: always() && hashFiles('mobile/coverage/coverage-summary.json') != ''
+        run: node scripts/coverage-summary.js >> "$GITHUB_STEP_SUMMARY"
+      - name: Sicherheitsprüfung der Abhängigkeiten (Hinweis, blockiert nicht)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout (SHA-256-Repository)
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: NuGet-Pakete aus dem Cache
+        uses: actions/cache@v4
+        with:
+          path: .nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('backend/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: dotnet restore DmzMoodle.slnx
+      - name: Formatierung (dotnet format)
+        run: dotnet format DmzMoodle.slnx --verify-no-changes --no-restore
+      - name: Unit- und Integrationstests (mit Coverage)
+        run: dotnet test DmzMoodle.slnx --no-restore --configuration Release --collect:"XPlat Code Coverage" --results-directory TestResults --logger "trx;LogFileName=backend.trx"
+      - name: Coverage-Bericht (Backend)
+        if: always() && hashFiles('backend/TestResults/**/coverage.cobertura.xml') != ''
+        run: |
+          dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3 >/dev/null
+          reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:coverage -reporttypes:"MarkdownSummaryGithub" -assemblyfilters:"+DmzMoodle.*;-DmzMoodle.Tests"
+          cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Datenbank-Migrationen vollständig
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project DmzMoodle.Api --configuration Release --no-build
+      - name: NuGet-Abhängigkeiten auf bekannte Schwachstellen prüfen
+        run: dotnet list DmzMoodle.Api/DmzMoodle.Api.csproj package --vulnerable --include-transitive
+      - name: Testergebnisse aufbewahren
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-testresults
+          path: backend/TestResults
+          retention-days: 7
+  e2e:
+    # Echte App im Browser (Desktop und Handy) gegen das echte Backend (Development, SQLite).
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout (SHA-256-Repository)
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: NuGet-Pakete aus dem Cache
+        uses: actions/cache@v4
+        with:
+          path: .nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('backend/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: node_modules aus dem Cache
+        id: modules
+        uses: actions/cache@v4
+        with:
+          path: mobile/node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('mobile/package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Backend starten (Development, SQLite)
+        working-directory: backend/DmzMoodle.Api
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          Auth__AuthRequestsPerMinute: '1000'
+        run: |
+          dotnet build -c Release -v q
+          nohup dotnet run -c Release --no-build --urls http://127.0.0.1:5080 > ${{ runner.temp }}/backend.log 2>&1 &
+      - name: Web-Build mit Server-Adresse
+        run: EXPO_PUBLIC_API_URL=http://localhost:4173 npx expo export --platform web --output-dir dist-e2e
+      - name: Playwright-Browser aus dem Cache
+        id: pw
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('mobile/package-lock.json') }}
+      - if: steps.pw.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pw.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - name: Warten, bis das Backend bereit ist
+        run: |
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:5080/health/ready && exit 0; sleep 2; done
+          cat ${{ runner.temp }}/backend.log; exit 1
+      - name: Web-E2E (Desktop und Handy)
+        run: npm run test:e2e
+      - name: E2E-Bericht und Backend-Log aufbewahren
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            mobile/e2e-report
+            mobile/test-results
+            ${{ runner.temp }}/backend.log
+          retention-days: 7
+  validate:
+    # Ein Pflicht-Check für den Branch-Schutz: übersprungene Teile (Pfad-Filter) zählen als bestanden.
+    needs: [changes, mobile, backend, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ergebnis zusammenfassen
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Ergebnisse: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "Mindestens ein Job ist fehlgeschlagen ($r)."; exit 1;; esac
+          done

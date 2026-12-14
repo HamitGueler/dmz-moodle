@@ -1,1 +1,329 @@
-# dmz-moodle
+# DMZ Moodle
+
+Lernplattform des Deutschen Muslimischen Zentrums (DMZ) für Unterrichtskreise. Lehrkräfte verwalten
+Kurse, Material, Aufgaben, Quizze und Prüfungen; Schülerinnen und Schüler lernen, geben ab und sehen
+ihren Fortschritt. Eine App für Android, iOS, Mac, Windows und den Browser.
+
+Diese README ist die **einzige fachliche und technische Quelle**. Jede Änderung am Verhalten, an der
+Oberfläche, an der API oder an der Pipeline wird hier im selben Pull Request nachgezogen.
+
+## Inhaltsverzeichnis
+
+1. [Produktvision](#1-produktvision)
+2. [Funktionsumfang](#2-funktionsumfang)
+3. [UX und Designsystem](#3-ux-und-designsystem)
+4. [Rollen und Konten](#4-rollen-und-konten)
+5. [Datenmodell und Geschäftsregeln](#5-datenmodell-und-geschäftsregeln)
+6. [Architektur](#6-architektur)
+7. [API](#7-api)
+8. [Sicherheit und Datenschutz](#8-sicherheit-und-datenschutz)
+9. [Azure und Kosten](#9-azure-und-kosten)
+10. [Entwicklungsstand und Roadmap](#10-entwicklungsstand-und-roadmap)
+11. [Lokale Entwicklung, Vorschau und CI/CD](#11-lokale-entwicklung-vorschau-und-cicd)
+12. [Engineering Guidelines und Tests](#12-engineering-guidelines-und-tests)
+
+---
+
+## 1. Produktvision
+
+- **Für wen:** Lehrkräfte und Schüler·innen der Unterrichtskreise des DMZ, dazu wenige Admins.
+  Viele Nutzende sind minderjährig; viele nutzen nur das Handy.
+- **Was es leisten soll:** ein Ort für Kurse statt WhatsApp-Gruppen, PDF-Anhänge und Papierlisten.
+  Material, Abgaben, Quizze und Noten an einer Stelle, übersichtlich und auf Deutsch.
+- **Leitlinien:** einfach vor vollständig; jede Ansicht erklärt sich selbst; Datenschutz für
+  Minderjährige von Anfang an; Betriebskosten so niedrig wie möglich.
+
+## 2. Funktionsumfang
+
+Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests abgedeckt.
+
+### Kern
+
+| Funktion | Stand |
+| --- | --- |
+| Konten und Rollen Admin, Lehrkraft, Schüler·in; Registrierung mit Gemeinschaftscode | ✅ |
+| Kurse anlegen, bearbeiten, veröffentlichen, archivieren, löschen; Abschnitte (Themen/Wochen) | ✅ |
+| Einschreibung per Kursschlüssel oder durch die Lehrkraft; Kurs verlassen | ✅ (Link folgt) |
+| Material: Dateien, Text, Links | ○ |
+| Aufgaben mit Frist, Datei- oder Textabgabe, Note und Feedback | ○ |
+| Quizze: Multiple Choice, Wahr/Falsch, Lückentext, Zuordnung, Freitext (manuell bewertet) | ○ |
+| Abschlussprüfungen: Zeitlimit, Versuche, Fragenpool, Zufallsreihenfolge | ○ |
+| Bewertung automatisch und manuell, Notenbuch, Fortschritt | ○ |
+| Mitteilungen im Kurs und Push-Benachrichtigungen | ○ |
+
+### Danach
+
+Anwesenheit · Kalender mit Fristen · Zertifikat nach Abschluss · Forum/Kurs-Chat · Fragenbank ·
+Notenexport CSV/PDF · Statistiken · Offline-Material.
+
+### Später
+
+- **KI-Quizgenerator:** erzeugt Fragen aus Kursmaterial **nur als Entwurf**; nichts erreicht
+  Schüler·innen ohne Freigabe durch die Lehrkraft.
+- **Gemeinsamer Login über DMZ-Apps** (z. B. mit DMZ Finanzen).
+
+### Querschnitt
+
+Alle Plattformen (Android, iOS, Mac, Windows, Browser) · Deutsch · Barrierefreiheit · Dunkelmodus ·
+Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
+
+## 3. UX und Designsystem
+
+- **Farben:** DMZ-Marineblau `#2F404C` (Primär) und Beige `#EFDDB3` (Sekundär), abgeleitete Stufen
+  in `mobile/src/theme` und `tailwind.config.js`. Farben, Abstände und Typografie kommen nur von dort.
+- **Logo:** das DMZ-Berlin-Zeichen, je Plattform angepasst (README-Vorbild DMZ Finanzen):
+  App-Icon auf Marineblau, Adaptive Icon für Android mit Sicherheitsabstand, Splash, Favicon,
+  großes Zeichen auf der Anmeldung. Erzeugt aus `src/brand/logo.ts` mit `npm run icons`.
+- **Navigation:** am Handy Tab-Leiste unten (Start, Kurse, Verwaltung nur für Admins, Profil),
+  ab 900 px Seitenleiste links. Erneutes Tippen auf einen aktiven Bereich führt zu dessen Start.
+- **Layout:** Inhalte höchstens 1120 px breit; Kurskarten im Raster (1 bis 3 Spalten).
+- **Zustände:** jede Ansicht hat Lade- (Skelett), Leer- (mit nächster Aktion) und Fehlerzustand
+  (mit „Erneut versuchen“). Keine stillen Fehler; Erfolg und Fehler als kurze Meldung.
+- **Gefährliche Aktionen** (Löschen, Archivieren, Abmelden, Austragen) immer mit Bestätigung, die
+  sagt, was passiert.
+- **Formulare:** Prüfung sofort beim Absenden mit deutscher Meldung am Feld; Auswahlfelder immer
+  als `Select` (ComboBox), keine Radiobutton-Listen.
+- **Barrierefreiheit:** Touch-Ziele mindestens 48 dp, Accessibility-Labels an allen Bedienelementen,
+  Rollen (`tab`, `button`, `header`), ausreichender Kontrast in Hell und Dunkel.
+- **Dunkelmodus:** System, Hell oder Dunkel, wählbar im Profil.
+- **Sprache:** Deutsch, du-Form, kurze Sätze, geschlechtergerecht mit Mittelpunkt (Schüler·in).
+
+## 4. Rollen und Konten
+
+### Rollen
+
+| Plattformrolle | Darf |
+| --- | --- |
+| **Admin** | alles; Konten anlegen, Rollen ändern, sperren, Passwort zurücksetzen; Gemeinschaftscode ändern |
+| **Lehrkraft** | Kurse anlegen; eigene Kurse verwalten (Kursrolle Lehrkraft) |
+| **Schüler·in** | eingeschriebenen, nicht im Entwurf befindlichen Kursen folgen; per Schlüssel beitreten |
+
+Zusätzlich hat jedes Mitglied eines Kurses eine **Kursrolle** (Lehrkraft oder Teilnehmende·r).
+Wer einen Kurs anlegt, ist dort Lehrkraft. Schüler·innen können keine Kursrolle Lehrkraft haben.
+
+### Konten
+
+- Eigene Konten mit Benutzername und Passwort, **ohne E-Mail** (Minderjährige, Datensparsamkeit).
+- Registrierung nur mit dem vierstelligen **Gemeinschaftscode**, den der Admin festlegt; neue Konten
+  sind Schüler·innen. Lehrkräfte werden vom Admin hochgestuft oder angelegt.
+- Vom Admin vergebene Startpasswörter müssen beim ersten Anmelden geändert werden.
+- Passwort vergessen: Admin setzt ein neues Startpasswort; alte Sitzungen werden ungültig.
+
+## 5. Datenmodell und Geschäftsregeln
+
+| Entität | Felder (Auszug) |
+| --- | --- |
+| `User` | Id, Username (klein, eindeutig), DisplayName, Role, PasswordHash, Disabled, MustChangePassword, SecurityStamp |
+| `Course` | Id, Title, Description, Status (Draft/Published/Archived), EnrollmentKey, Version (ETag) |
+| `CourseMember` | CourseId, UserId, Role (Teacher/Student), JoinedAt |
+| `Section` | Id, CourseId, Title, Summary, Position, Visible, Version |
+| `Setting` | Key, Value (z. B. Gemeinschaftscode) |
+| `AuditEntry` | wer hat wann was geändert (Konten, Kurse, Mitglieder) |
+
+Regeln (Backend: `DmzMoodle.Domain/CourseAccess.cs`; App spiegelt sie in `src/domain/rules.ts`,
+im verbundenen Modus entscheidet nur das Backend):
+
+- **Sehen:** Admin immer; Lehrkraft des Kurses immer; Teilnehmende nur, wenn der Kurs nicht im
+  Entwurf ist. Archivierte Kurse bleiben lesbar.
+- **Verwalten** (bearbeiten, Abschnitte, Mitglieder, Schlüssel): Admin oder Lehrkraft des Kurses;
+  Inhalte ändern nur, solange nicht archiviert.
+- **Status:** Entwurf ↔ Veröffentlicht, Entwurf/Veröffentlicht → Archiviert, Archiviert → Entwurf.
+- **Löschen** ist endgültig und nur für Entwürfe und archivierte Kurse erlaubt.
+- **Kursschlüssel:** 8 Zeichen aus `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (keine verwechselbaren Zeichen);
+  Eingabe ohne Rücksicht auf Groß-/Kleinschreibung, Leer- und Bindestriche. Beitritt nur in
+  veröffentlichte Kurse.
+- **Teilnehmendenliste:** Verwaltende sehen alle; Teilnehmende sehen nur die Kursleitung
+  (Datenschutz unter Minderjährigen).
+- **Abschnitte:** unsichtbare Abschnitte sehen nur Verwaltende.
+- **Grenzen:** Benutzername 3–32, Passwort 10–128, Anzeigename ≤ 80, Kurstitel 3–120,
+  Beschreibung ≤ 4000, Abschnittstitel ≤ 120, Zusammenfassung ≤ 2000 Zeichen.
+- **Gleichzeitige Änderungen:** jede änderbare Entität hat eine Version; Änderungen senden sie als
+  `If-Match`, bei Abweichung antwortet die API mit **409** und die App lädt neu.
+
+## 6. Architektur
+
+```
+mobile/   Expo 54, React Native 0.81, TypeScript strict, Expo Router, gluestack-ui v3 + NativeWind,
+          TanStack Query, lucide-Icons. Eine Codebasis für Android, iOS, Web (und Mac/Windows über den Browser).
+backend/  .NET 10 Minimal API, EF Core 10 (Azure SQL; SQLite lokal und in Tests), JWT-Anmeldung.
+infra/    (folgt) Bicep für Azure.
+```
+
+### App (`mobile/`)
+
+| Ordner | Inhalt |
+| --- | --- |
+| `src/app` | Routen (Expo Router): `(auth)` Anmeldung/Registrierung, `(app)` Start, Kurse, Verwaltung, Profil |
+| `src/theme` | Designsystem: Farben, Abstände, Breakpoints, Hooks |
+| `src/domain` | Regeln, Validierung, Formatierung; ohne UI, voll getestet |
+| `src/data` | API-Client (Zeitlimit, Wiederholung, deutsche Fehlertexte), Query-Hooks, Vorschau-Server |
+| `src/auth` | Sitzung, Token im sicheren Speicher (Keystore/Schlüsselbund, im Web `localStorage`) |
+| `src/components` | wiederverwendbare Bausteine (Layout, Felder, Karten, Zustände, Dialoge) |
+| `src/navigation` | Tab-Leiste und Seitenleiste |
+
+### Backend-Anbindung
+
+`EXPO_PUBLIC_API_URL` wird beim Bauen fest eingesetzt. Mit Adresse spricht die App mit dem Backend.
+**Ohne Adresse startet die Vorschau** (Abschnitt 11): ein kleiner Server läuft in der App selbst und
+beantwortet dieselben API-Aufrufe nach denselben Regeln. Die Oberfläche kennt keinen Sonderweg.
+
+### Backend (`backend/`)
+
+| Projekt | Inhalt |
+| --- | --- |
+| `DmzMoodle.Domain` | Rollen, Berechtigungsregeln, Validierung; reine Funktionen |
+| `DmzMoodle.Api` | Endpunkte, EF-Core-Kontext und Migrationen, Anmeldung, ProblemDetails, Health-Checks |
+| `DmzMoodle.Tests` | Unit-Tests der Domain und Integrationstests der API (WebApplicationFactory, SQLite) |
+
+## 7. API
+
+Basis `/api/v1`, JSON, Fehler als `application/problem+json` mit deutschem `detail`.
+Health: `/health/live`, `/health/ready` (mit Datenbank).
+
+| Bereich | Endpunkte |
+| --- | --- |
+| Anmeldung | `POST /auth/login`, `POST /auth/register`, `GET /auth/username-available` |
+| Eigenes Konto | `GET/PUT /me`, `PUT /me/password` |
+| Verwaltung (Admin) | `GET/POST /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/reset-password`, `GET/PUT /admin/community-code` |
+| Kurse | `GET/POST /courses`, `GET/PUT/DELETE /courses/{id}`, `POST /courses/{id}/status` |
+| Einschreibung | `POST/DELETE /courses/{id}/enrollment-key`, `GET/POST /courses/{id}/members`, `DELETE /courses/{id}/members/{userId}`, `POST /enrollments` |
+| Abschnitte | `POST /courses/{id}/sections`, `PUT /courses/{id}/sections/order`, `PUT/DELETE /courses/{id}/sections/{sectionId}` |
+
+Listen sind seitenweise (`page`, `pageSize`). Änderungen an Kursen und Abschnitten verlangen
+`If-Match` mit dem ETag.
+
+## 8. Sicherheit und Datenschutz
+
+- **Autorisierung nur serverseitig.** Akteur und Rolle kommen ausschließlich aus dem Token;
+  Berechtigungen ausschließlich über `CourseAccess`.
+- **Passwörter:** PBKDF2 (ASP.NET Identity PasswordHasher). **Tokens:** JWT, 12 h gültig, mit
+  SecurityStamp, der bei Passwortwechsel, Sperre und Rollenwechsel neu gesetzt wird. Jede Anfrage
+  prüft den Stamp, damit gesperrte Konten sofort draußen sind.
+- **Rate-Limit** auf Anmeldung und Registrierung (Standard 10 je IP und Minute).
+- **Audit-Log** für Konten-, Kurs- und Mitgliederänderungen.
+- **Minderjährige:** keine E-Mail, keine Telefonnummer; Teilnehmende sehen keine Mitschüler·innen.
+  **Löschrecht:** Konten werden auf Wunsch gelöscht (Admin-Funktion folgt mit Abschnitt 10).
+- **Geheimnisse** (Signierschlüssel, Datenbankverbindung) nur als Umgebungsvariablen bzw. Azure
+  Key Vault/Container-Apps-Secrets, nie im Repository.
+- Demo-Konten werden nur in `Development` angelegt und nie in Produktion.
+
+## 9. Azure und Kosten
+
+Ziel: so wenig Kosten wie möglich, gleiche Subscription wie DMZ Finanzen, aber getrennt.
+
+| Baustein | Wahl | Warum |
+| --- | --- | --- |
+| Ressourcengruppe | `rg-dmz-moodle` | getrennt von Finanzen, gemeinsam abrechenbar |
+| API | Azure Container Apps (Consumption, skaliert auf 0) | monatliches Freikontingent je Subscription |
+| Datenbank | Azure SQL Database, kostenloses Angebot (Serverless, pausiert automatisch) | relationale Daten (Kurse, Noten), Freikontingent |
+| Dateien | Azure Blob Storage (Hot/Cool) | Material und Abgaben; Cent-Beträge bei kleinen Mengen |
+| Web-App | GitHub Pages oder Azure Static Web Apps (Free) | statischer Export der App |
+
+Die genauen Freigrenzen stehen bei Microsoft ([SQL-Freiangebot](https://learn.microsoft.com/azure/azure-sql/database/free-offer),
+[Container-Apps-Preise](https://azure.microsoft.com/pricing/details/container-apps/)) und werden vor dem
+Anlegen geprüft. **Es werden keine kostenpflichtigen Ressourcen ohne Freigabe angelegt.**
+Bicep unter `infra/` folgt mit dem ersten Deployment.
+
+## 10. Entwicklungsstand und Roadmap
+
+**Stand:** Grundgerüst mit Konten, Rollen, Verwaltung, Kursen, Abschnitten und Einschreibung, in App
+und Backend, mit Tests und CI (Abschnitt 2, Häkchen).
+
+**Nächste Schritte** (je ein Pull Request):
+1. Material (Text, Links, Dateien über Blob Storage) und Einschreibe-Link.
+2. Aufgaben mit Abgabe, Bewertung und Feedback.
+3. Quizze mit allen Fragetypen; danach Prüfungen mit Fragenpool und Zeitlimit.
+4. Notenbuch und Fortschritt; Mitteilungen und Push.
+5. Azure-Infrastruktur (Bicep) und Deployment-Workflow, nach Freigabe der Kosten.
+6. Konto löschen (Löschrecht) und Datenexport.
+
+## 11. Lokale Entwicklung, Vorschau und CI/CD
+
+### Voraussetzungen
+
+Node 22, .NET SDK 10, für die APK Java 17 und Android SDK.
+
+### Backend
+
+```bash
+cd backend
+dotnet run --project DmzMoodle.Api --urls http://127.0.0.1:5080   # Development: SQLite, Testkonten
+dotnet test DmzMoodle.slnx
+dotnet format DmzMoodle.slnx --verify-no-changes
+dotnet tool restore && dotnet ef migrations add <Name> --project DmzMoodle.Api   # neue Migration (SQL Server)
+```
+
+Testkonten in Development: `admin`, `lehrer`, `schueler`, Passwort `dmz-moodle-demo`,
+Gemeinschaftscode `1234`. Nur lokal, keine echten Daten.
+
+### App
+
+```bash
+cd mobile
+npm ci
+npm start                                   # Expo (Handy mit Expo Go, Web mit „w“)
+EXPO_PUBLIC_API_URL=http://127.0.0.1:5080 npm run web    # gegen das lokale Backend
+npm run lint && npm run typecheck && npm test && npm run test:flows
+```
+
+### Vorschau
+
+Ohne `EXPO_PUBLIC_API_URL` läuft die App mit dem eingebauten Vorschau-Server: Beispielkurse und
+Testkonten `admin`, `lehrer`, `schueler` mit Passwort `vorschau123`, Gemeinschaftscode `1234`,
+Kursschlüssel `S1RA7MKA` (Sira). Daten bleiben nur auf dem Gerät bzw. im Browser. Die Anmeldeseite
+zeigt einen Hinweis. Die Vorschau ersetzt keinen Demo-Modus in der Produktion: sobald eine
+Server-Adresse gesetzt ist, gibt es sie nicht.
+
+### CI/CD (GitHub Actions)
+
+Das Repository nutzt **SHA-256-Git-Objekte**; alle Workflows checken darum mit einem eigenen Schritt
+aus (`git init --object-format=sha256`), nicht mit `actions/checkout`.
+
+| Workflow | Wann | Was |
+| --- | --- | --- |
+| **Validate** (`ci.yml`) | jeder PR, `main` | App: Lint, Typprüfung, Unit-Tests mit Coverage, Ablauftests. Backend: Format, Tests mit Coverage, Migrationen vollständig, Schwachstellen. E2E: Web-Build gegen echtes Backend in Chromium (Desktop und Handy). Pflicht-Check `validate`. |
+| **Android APK** (`android.yml`) | `main`, manuell, PRs mit Build-Dateien | Vorschau-APK als Artefakt `dmz-moodle-vorschau-apk`; manuell mit `api_url` eine Server-APK |
+| **Web-Ansicht** (`web.yml`) | `main`, PRs mit App-Änderungen, manuell | Web-Export als Artefakt `dmz-moodle-web`; auf GitHub Pages, wenn die Repository-Variable `PAGES_ENABLED=true` gesetzt ist |
+| Dependabot | wöchentlich | npm, NuGet, Actions; Expo/React Native nur per SDK-Upgrade |
+
+**APK holen:** Actions → „Android APK“ → letzter Lauf → Artefakt `dmz-moodle-vorschau-apk` laden,
+entpacken, `app-release.apk` auf dem Android-Handy öffnen (Installation aus unbekannten Quellen erlauben).
+
+**Web-Ansicht:** mit Pages unter `https://<konto>.github.io/dmz-moodle/` (privates Repository: Pages
+braucht einen passenden GitHub-Plan; Einstellungen → Pages → Quelle „GitHub Actions“, dann Variable
+`PAGES_ENABLED` auf `true`). Ohne Pages: Artefakt `dmz-moodle-web` laden; es ist für den Unterpfad
+`/dmz-moodle` gebaut.
+
+## 12. Engineering Guidelines und Tests
+
+### Grundsätze
+
+- Kleine, fokussierte Pull Requests gegen `main`; Validate muss grün sein.
+- README zuerst lesen und im selben PR aktualisieren.
+- TypeScript strict mit `noUncheckedIndexedAccess`; C# mit `TreatWarningsAsErrors` und Analyzern.
+- Regeln gehören in die Domain (Backend `DmzMoodle.Domain`, App `src/domain`), nicht in Bildschirme
+  oder Endpunkte.
+- Fehler sind Teil des Vertrags: deutsche, verständliche Meldungen; nie stille Fehler.
+- Keine Geheimnisse, echten Belege oder personenbezogenen Daten im Repository.
+
+### Tests
+
+| Ebene | Werkzeug | Ort |
+| --- | --- | --- |
+| Domain (App) | Jest + ts-jest | `mobile/src/domain/__tests__` |
+| API-Client und Vorschau-Server | Jest | `mobile/src/data/__tests__` |
+| Ablauftests: ganze App mit Expo Router, bedient über Texte und Screenreader-Namen | jest-expo + Testing Library | `mobile/src/__flows__` |
+| Web-E2E: echte App im Browser gegen echtes Backend, Desktop und Handy | Playwright | `mobile/e2e` |
+| Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
+| API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |
+
+Web-E2E lokal:
+
+```bash
+cd backend && dotnet run --project DmzMoodle.Api --urls http://127.0.0.1:5080 &
+cd mobile && EXPO_PUBLIC_API_URL=http://localhost:4173 npx expo export --platform web --output-dir dist-e2e --clear
+npx playwright test
+```
+
+Jede neue Funktion bringt Tests auf der passenden Ebene mit: Regeln als Unit-Test, Berechtigungen als
+API-Integrationstest, neue Abläufe als Ablauftest.

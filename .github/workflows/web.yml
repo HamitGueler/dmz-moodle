@@ -1,0 +1,87 @@
+name: Web-Ansicht
+# Baut die Web-Version (README, Abschnitt 11). Ohne Server-Adresse läuft sie mit dem eingebauten
+# Vorschau-Server. Immer als Artefakt dmz-moodle-web; auf GitHub Pages nur, wenn die
+# Repository-Variable PAGES_ENABLED auf "true" steht (privates Repository: Pages braucht einen
+# passenden GitHub-Plan).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/web.yml'
+  pull_request:
+    # Nur Build und Artefakt, keine Veröffentlichung aus Pull Requests.
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/web.yml'
+permissions:
+  contents: read
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout (SHA-256-Repository)
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: node_modules aus dem Cache
+        id: modules
+        uses: actions/cache@v4
+        with:
+          path: mobile/node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('mobile/package-lock.json') }}
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Web-Export für den Unterpfad /${{ github.event.repository.name }}
+        env:
+          EXPO_BASE_URL: /${{ github.event.repository.name }}
+        run: |
+          unset EXPO_PUBLIC_API_URL
+          npx expo export --platform web --output-dir dist-web
+          sed -i 's#<html lang="en">#<html lang="de">#' dist-web/index.html
+          # Direkt aufgerufene Unterseiten (z. B. /kurse) liefert Pages als 404.html aus.
+          cp dist-web/index.html dist-web/404.html
+          touch dist-web/.nojekyll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmz-moodle-web
+          path: mobile/dist-web
+          include-hidden-files: true
+          if-no-files-found: error
+      - if: vars.PAGES_ENABLED == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: mobile/dist-web
+  deploy:
+    needs: build
+    if: vars.PAGES_ENABLED == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

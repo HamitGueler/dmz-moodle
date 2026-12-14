@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import React from 'react';
 import { Animated, ImageBackground, View } from 'react-native';
 import { BookOpen, GraduationCap, Users } from 'lucide-react-native';
@@ -17,18 +18,19 @@ import { VStack } from './ui/vstack';
  * Kurskarte für Übersicht und Startseite: farbiger Kopf (feste Farbe je Kurs) mit Initial,
  * Titel, Kurzbeschreibung, Lehrkräfte und Zahlen. Die ganze Karte ist ein Knopf.
  */
-export function CourseCard({ course, onPress }: { course: CourseSummary; onPress: () => void }) {
+/** Kurskarte; im Web ein echter Link auf /kurse/{id} (Mittelklick, „In neuem Tab öffnen“, teilbar). */
+export function CourseCard({ course }: { course: CourseSummary }) {
   const press = usePressScale('card');
   const accent = bannerColor(course);
   const image = course.banner?.imageUrl;
   const label = `${course.title}, ${course.teachers.join(', ') || 'ohne Lehrkraft'}${course.status !== 'Published' ? ', ' + (course.status === 'Draft' ? 'Entwurf' : 'archiviert') : ''}`;
   return (
     <Animated.View style={[press.style, { flex: 1 }]}>
+      <Link href={`/kurse/${course.id}`} asChild>
       <Pressable
-        onPress={onPress}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
-        accessibilityRole="button"
+        accessibilityRole="link"
         accessibilityLabel={label}
         className="flex-1 rounded-2xl bg-background-0 border border-outline-200 overflow-hidden data-[hover=true]:border-outline-400 data-[focus-visible=true]:border-primary-500"
       >
@@ -45,10 +47,10 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
               {course.title.trim().charAt(0).toUpperCase()}
             </Text>
           </View>
-          <VStack className="items-end gap-1">
+          <HStack className="gap-1 flex-wrap justify-end">
             {course.status !== 'Published' && <StatusBadge status={course.status} />}
             {course.myRole === 'Teacher' && <Tag label={courseRoleLabel.Teacher} tone="accent" />}
-          </VStack>
+          </HStack>
         </View>
         </ImageBackground>
         <VStack className="p-4 gap-2 flex-1">
@@ -80,6 +82,7 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
           </HStack>
         </VStack>
       </Pressable>
+      </Link>
     </Animated.View>
   );
 }

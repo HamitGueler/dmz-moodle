@@ -14,6 +14,7 @@ import { Avatar, AvatarFallbackText } from '../components/ui/avatar';
 import { useUser } from '../auth/session';
 import { roleLabel } from '../domain/format';
 import { layout } from '../theme';
+import { BUILD } from '../data/config';
 
 /**
  * Hauptnavigation (README, Abschnitt 3 „Navigation“): unten als Tab-Leiste am Handy, links als
@@ -100,13 +101,14 @@ export function SideBar(props: BottomTabBarProps) {
           const isCourses = r.name === 'kurse';
           return (
             <React.Fragment key={r.key}>
-              <HStack className="items-center">
+              {/* Hervorhebung über die ganze Zeile, damit „Kurse“ mit Aufklapp-Pfeil so breit ist wie die anderen Einträge. */}
+              <HStack className={`items-center rounded-lg ${focused ? 'bg-tertiary-200' : ''}`}>
                 <Pressable
                   onPress={() => go(props, r.key, r.name, focused)}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: focused }}
                   accessibilityLabel={meta.label}
-                  className={`flex-1 flex-row items-center gap-3 px-3 min-h-12 rounded-lg ${focused ? 'bg-tertiary-200' : 'data-[hover=true]:bg-secondary-100'} data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500`}
+                  className={`flex-1 flex-row items-center gap-3 px-3 min-h-12 rounded-lg ${focused ? '' : 'data-[hover=true]:bg-secondary-100'} data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500`}
                 >
                   <Icon as={meta.icon} size="md" className={focused ? 'text-primary-500' : 'text-typography-500'} />
                   <Text size="sm" className={focused ? 'text-primary-500 font-bold' : 'text-typography-700 font-medium'}>{meta.label}</Text>
@@ -117,7 +119,7 @@ export function SideBar(props: BottomTabBarProps) {
                     accessibilityRole="button"
                     accessibilityState={{ expanded: coursesOpen }}
                     accessibilityLabel={coursesOpen ? 'Kursliste einklappen' : 'Kursliste aufklappen'}
-                    className="w-12 h-12 items-center justify-center rounded-lg data-[hover=true]:bg-secondary-100 data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500"
+                    className={`w-12 h-12 items-center justify-center rounded-lg ${focused ? 'data-[hover=true]:bg-tertiary-300' : 'data-[hover=true]:bg-secondary-100'} data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500`}
                   >
                     <Icon as={coursesOpen ? ChevronDown : ChevronRight} size="sm" className="text-typography-500" />
                   </Pressable>
@@ -135,6 +137,7 @@ export function SideBar(props: BottomTabBarProps) {
         <VStack className="flex-1">
           <Text bold size="sm" className="text-typography-900" numberOfLines={1}>{user.displayName}</Text>
           <Text size="xs" className="text-typography-500" numberOfLines={1}>{roleLabel[user.role]}</Text>
+          <Text size="2xs" className="text-typography-400" numberOfLines={1} accessibilityLabel={`Stand ${BUILD}`}>Stand {BUILD}</Text>
         </VStack>
       </HStack>
     </VStack>

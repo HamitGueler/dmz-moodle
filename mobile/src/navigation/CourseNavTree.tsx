@@ -1,5 +1,5 @@
 import React from 'react';
-import { usePathname, useRouter } from 'expo-router';
+import { Link, usePathname } from 'expo-router';
 import { useUser } from '../auth/session';
 import { HStack } from '../components/ui/hstack';
 import { Pressable } from '../components/ui/pressable';
@@ -20,7 +20,6 @@ const PER_GROUP = 8;
  */
 export function CourseNavTree() {
   const user = useUser();
-  const router = useRouter();
   const pathname = usePathname();
   const courses = useCourses();
   const circles = useCircles();
@@ -41,8 +40,8 @@ export function CourseNavTree() {
     <VStack className="gap-2 pl-6 pb-2" accessibilityRole="list" accessibilityLabel="Meine Kurse">
       {shown.map((s) => (
         <VStack key={s.group} className="gap-0.5">
+          <Link href={`/kurse?ansicht=${s.group}`} asChild>
           <Pressable
-            onPress={() => router.push(`/kurse?ansicht=${s.group}`)}
             accessibilityRole="link"
             accessibilityLabel={`${s.title}: alle ${s.items.length} Kurse anzeigen`}
             className="min-h-12 justify-center px-3 rounded-lg data-[hover=true]:bg-secondary-100 data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500"
@@ -52,13 +51,13 @@ export function CourseNavTree() {
               <Text size="xs" className="text-typography-400">{s.items.length}</Text>
             </HStack>
           </Pressable>
+          </Link>
           {s.items.length === 0 && <Text size="xs" className="px-3 pb-1 text-typography-400">{s.group === 'weitere' ? 'Per Kursschlüssel beitreten' : 'Keine Kurse'}</Text>}
           {s.items.slice(0, PER_GROUP).map((c) => {
             const selected = pathname === `/kurse/${c.id}` || pathname.startsWith(`/kurse/${c.id}/`);
             return (
+              <Link key={c.id} href={`/kurse/${c.id}`} asChild>
               <Pressable
-                key={c.id}
-                onPress={() => router.push(`/kurse/${c.id}`)}
                 accessibilityRole="link"
                 accessibilityState={{ selected }}
                 accessibilityLabel={c.title}
@@ -67,12 +66,15 @@ export function CourseNavTree() {
                 <VStack style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: bannerColor(c) }} />
                 <Text size="sm" numberOfLines={1} className={`flex-1 ${selected ? 'text-primary-500 font-semibold' : 'text-typography-700'}`}>{c.title}</Text>
               </Pressable>
+              </Link>
             );
           })}
           {s.items.length > PER_GROUP && (
-            <Pressable onPress={() => router.push(`/kurse?ansicht=${s.group}`)} accessibilityRole="link" className="min-h-12 justify-center px-3 rounded-lg data-[hover=true]:bg-secondary-100">
-              <Text size="xs" className="text-primary-500">Alle {s.items.length} anzeigen</Text>
-            </Pressable>
+            <Link href={`/kurse?ansicht=${s.group}`} asChild>
+              <Pressable accessibilityRole="link" className="min-h-12 justify-center px-3 rounded-lg data-[hover=true]:bg-secondary-100">
+                <Text size="xs" className="text-primary-500">Alle {s.items.length} anzeigen</Text>
+              </Pressable>
+            </Link>
           )}
         </VStack>
       ))}

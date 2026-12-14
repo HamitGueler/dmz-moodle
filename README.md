@@ -88,6 +88,12 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
   funktionieren, Links lassen sich teilen: `/kurse?ansicht=leite|kreis|weitere|alle`, `/kurse/{id}`,
   `/kurse/{id}/teilnehmende`, `/kurse/{id}/quiz/{quizId}[/abgaben]`, `/verwaltung/kreise[/{kreisId}]`,
   `/verwaltung/konten`, `/verwaltung/fehlerprotokoll`. Tabs sind Routen, keine versteckten Zustände.
+  Ab 900 px zeigt ein Pfad über dem Titel, wo man ist (z. B. „Kurse › Tajwid › Teilnehmende“); Kurskarten,
+  Kurse in der Seitenleiste und Pfadteile sind echte Links (Mittelklick, neuer Tab). Kursreiter: Schüler·innen
+  sehen immer „Mein Kreis“ und „Weitere Kurse“; Lehrkräfte „Ich leite“ und die anderen nur, wenn sie Kurse
+  enthalten; Admins starten bei „Alle Kurse“. Ein einzelner Reiter wird nicht angezeigt.
+- **Baustand:** Seitenleiste und Profil zeigen „Stand …“ (`EXPO_PUBLIC_BUILD`, z. B. Commit und Zeit), damit
+  klar ist, welche Version läuft.
 - **Layout:** Inhalte höchstens 1200 px breit, Seitenleiste 264 px; Kurskarten im Raster (1 bis 3
   Spalten). Listen mit Detail (Verwaltung → Kreise) ab 900 px nebeneinander, am Handy nacheinander.
 - **Dichte:** am Handy und bei Touch-Bedienung bleiben alle Bedienelemente mindestens 48 dp hoch.
@@ -383,7 +389,8 @@ trotzdem öffentlich wäre. Erzeugen:
 
 ```bash
 cd mobile
-npx expo export --platform web --output-dir dist-artifact --clear
+EXPO_PUBLIC_BUILD="$(git rev-parse --short HEAD) · $(TZ=Europe/Berlin date +'%d.%m.%Y %H:%M')" \
+  npx expo export --platform web --output-dir dist-artifact --clear
 node scripts/web-artifact.mjs dist-artifact   # relative Pfade, Ordner expo/ statt _expo/, Start unter „/“
 ```
 
@@ -410,6 +417,7 @@ Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-mo
 | API-Client und Vorschau-Server | Jest | `mobile/src/data/__tests__` |
 | Ablauftests: ganze App mit Expo Router, bedient über Texte und Screenreader-Namen | jest-expo + Testing Library | `mobile/src/__flows__` |
 | Web-E2E: echte App im Browser gegen echtes Backend, Desktop und Handy | Playwright | `mobile/e2e` |
+| Layout-Wächter: alle Hauptansichten je Rolle bei 1280 px, 1000 px und Handy; nichts ragt aus dem Fenster, kein Text abgeschnitten | Playwright | `mobile/e2e/layout.spec.ts` |
 | Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
 | API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |
 

@@ -9,3 +9,9 @@ const raw = (process.env.EXPO_PUBLIC_API_URL ?? '').trim();
 
 export const API_URL: string = raw || 'https://vorschau.dmz-moodle.invalid';
 export const isPreview = raw === '';
+
+/**
+ * Baustand, beim Bauen gesetzt (EXPO_PUBLIC_BUILD, z. B. „251ff9b · 14.12.2026 20:30“). Wird im Profil
+ * und in der Seitenleiste angezeigt, damit klar ist, welcher Stand gerade läuft.
+ */
+export const BUILD: string = (process.env.EXPO_PUBLIC_BUILD ?? '').trim() || 'lokaler Build';

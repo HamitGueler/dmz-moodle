@@ -18,6 +18,7 @@ import type { Answer, Question, QuizDetail } from '../../../../../../data/types'
 import { dueLabel, formatDateTime, plural, questionKindLabel, scoreLabel } from '../../../../../../domain/format';
 import { isOverdue } from '../../../../../../domain/rules';
 import { limits } from '../../../../../../domain/validation';
+import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
 
 type Draft = Record<string, { optionIds: string[]; text: string }>;
 
@@ -32,8 +33,9 @@ export default function QuizScreen() {
   const course = useCourse(id);
   const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}`));
   const q = quiz.data;
+  const crumbs = useCourseCrumbs(id, { quizId });
   return (
-    <Screen title={q?.title ?? 'Quiz'} onBack={back} onRefresh={() => quiz.refetch()} refreshing={quiz.isRefetching}>
+    <Screen title={q?.title ?? 'Quiz'} onBack={back} breadcrumbs={crumbs} onRefresh={() => quiz.refetch()} refreshing={quiz.isRefetching}>
       {quiz.isPending ? (
         <LoadingList rows={3} />
       ) : quiz.isError ? (

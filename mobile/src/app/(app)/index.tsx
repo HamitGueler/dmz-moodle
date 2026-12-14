@@ -83,7 +83,6 @@ export default function HomeScreen() {
             <CourseSection
               title="Kurse, die ich leite"
               courses={mine}
-              onOpen={(id) => router.push(`/kurse/${id}`)}
               onAll={() => router.push('/kurse?ansicht=leite')}
               empty={<EmptyState icon={BookOpen} title="Noch keine Kurse" text="Lege deinen ersten Kurs an. Er startet als Entwurf und ist erst nach dem Veröffentlichen sichtbar." />}
             />
@@ -91,7 +90,6 @@ export default function HomeScreen() {
           <StudentSections
             courses={teacher ? active.filter((c) => c.myRole !== 'Teacher') : active}
             circleName={user.circleStatus === 'Confirmed' ? circleName : undefined}
-            onOpen={(id) => router.push(`/kurse/${id}`)}
             onAll={(view) => router.push(`/kurse?ansicht=${view}`)}
             quiet={teacher}
           />
@@ -138,7 +136,7 @@ function ContinueCard({ course, teacher, onPress }: { course: CourseSummary; tea
   );
 }
 
-function CourseSection({ title, courses, onOpen, onAll, empty }: { title: string; courses: CourseSummary[]; onOpen: (id: string) => void; onAll?: () => void; empty?: React.ReactNode }) {
+function CourseSection({ title, courses, onAll, empty }: { title: string; courses: CourseSummary[]; onAll?: () => void; empty?: React.ReactNode }) {
   const columns = useColumns();
   if (courses.length === 0 && !empty) return null;
   return (
@@ -150,7 +148,7 @@ function CourseSection({ title, courses, onOpen, onAll, empty }: { title: string
         <CourseGrid columns={columns}>
           {courses.slice(0, columns * 2).map((c, i) => (
             <FadeIn key={c.id} index={i} style={{ flex: 1 }}>
-              <CourseCard course={c} onPress={() => onOpen(c.id)} />
+              <CourseCard course={c} />
             </FadeIn>
           ))}
         </CourseGrid>
@@ -163,23 +161,23 @@ function CourseSection({ title, courses, onOpen, onAll, empty }: { title: string
  * Kurse, an denen man teilnimmt: „Mein Kreis“ (Kurse des bestätigten eigenen Kreises) und „Weitere
  * Kurse“ (per Kursschlüssel oder eingetragen). quiet: für Lehrkräfte ohne Leer-Hinweise.
  */
-function StudentSections({ courses, circleName, onOpen, onAll, quiet }: { courses: CourseSummary[]; circleName?: string; onOpen: (id: string) => void; onAll: (view: 'kreis' | 'weitere') => void; quiet?: boolean }) {
+function StudentSections({ courses, circleName, onAll, quiet }: { courses: CourseSummary[]; circleName?: string; onAll: (view: 'kreis' | 'weitere') => void; quiet?: boolean }) {
   const user = useUser();
   const groups = groupCourses(courses, user);
   const circleTitle = circleName ? `Mein Kreis: ${circleName}` : 'Mein Kreis';
   if (quiet)
     return (
       <>
-        <CourseSection title={circleTitle} courses={groups.kreis} onOpen={onOpen} onAll={() => onAll('kreis')} />
-        <CourseSection title="Weitere Kurse" courses={groups.weitere} onOpen={onOpen} onAll={() => onAll('weitere')} />
+        <CourseSection title={circleTitle} courses={groups.kreis} onAll={() => onAll('kreis')} />
+        <CourseSection title="Weitere Kurse" courses={groups.weitere} onAll={() => onAll('weitere')} />
       </>
     );
   if (courses.length === 0)
     return <EmptyState icon={BookOpen} title="Noch keine Kurse" text="Sobald dein Kreis bestätigt ist, erscheinen hier seine Kurse. Für andere Kurse gib den Kursschlüssel deiner Lehrkraft ein." />;
   return (
     <>
-      <CourseSection title={circleTitle} courses={groups.kreis} onOpen={onOpen} onAll={() => onAll('kreis')} empty={circleName ? <EmptyHint icon={UsersRound} text="Für deinen Kreis gibt es gerade keine Kurse." /> : undefined} />
-      <CourseSection title="Weitere Kurse" courses={groups.weitere} onOpen={onOpen} onAll={() => onAll('weitere')} empty={<EmptyHint icon={KeyRound} text="Mit einem Kursschlüssel trittst du weiteren Kursen bei." />} />
+      <CourseSection title={circleTitle} courses={groups.kreis} onAll={() => onAll('kreis')} empty={circleName ? <EmptyHint icon={UsersRound} text="Für deinen Kreis gibt es gerade keine Kurse." /> : undefined} />
+      <CourseSection title="Weitere Kurse" courses={groups.weitere} onAll={() => onAll('weitere')} empty={<EmptyHint icon={KeyRound} text="Mit einem Kursschlüssel trittst du weiteren Kursen bei." />} />
     </>
   );
 }

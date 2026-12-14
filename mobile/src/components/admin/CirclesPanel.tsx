@@ -1,16 +1,15 @@
 import React, { useDeferredValue, useState } from 'react';
-import { ArrowLeftRight, Check, ChevronRight, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, UsersRound, X } from 'lucide-react-native';
+import { ArrowLeftRight, Check, ChevronRight, Pencil, Plus, Trash2, UserMinus, UserPlus, UsersRound, X } from 'lucide-react-native';
 import { ActionButton, IconButton } from '../buttons';
 import { Tag } from '../badges';
 import { ConfirmDialog, useNotify } from '../feedback';
-import { SelectField, TextField } from '../fields';
+import { SearchField, SelectField, TextField } from '../fields';
 import { Banner, EmptyState, Panel } from '../Layout';
 import { ErrorState, LoadingList } from '../states';
 import { Avatar, AvatarFallbackText } from '../ui/avatar';
 import { Heading } from '../ui/heading';
 import { HStack } from '../ui/hstack';
 import { Icon } from '../ui/icon';
-import { Input, InputField, InputIcon, InputSlot } from '../ui/input';
 import { Pressable } from '../ui/pressable';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
@@ -141,12 +140,7 @@ function CircleDetail({ circle, circles, admin }: { circle: CircleOverview; circ
         <HStack className="items-center gap-3 flex-wrap">
           <Text bold size="sm" className="flex-1 text-typography-900">Mitglieder ({confirmed.length})</Text>
           {confirmed.length > 6 && (
-            <Input variant="outline" size="md" className="w-64 bg-background-0 rounded-lg border-outline-200 h-10">
-              <InputSlot className="pl-3">
-                <InputIcon as={Search} className="text-typography-400" />
-              </InputSlot>
-              <InputField value={filter} onChangeText={setFilter} placeholder="Mitglieder filtern" accessibilityLabel={`Mitglieder von ${circle.name} filtern`} autoCapitalize="none" autoCorrect={false} />
-            </Input>
+            <SearchField className="w-64" value={filter} onChangeText={setFilter} placeholder="Mitglieder filtern" accessibilityLabel={`Mitglieder von ${circle.name} filtern`} />
           )}
         </HStack>
         {members.isPending ? (
@@ -231,12 +225,7 @@ function AddPersonCard({ circle }: { circle: CircleOverview }) {
         <Icon as={UserPlus} size="sm" className="text-secondary-900" />
         <Text bold size="sm" className="text-typography-900">Person hinzufügen</Text>
       </HStack>
-      <Input variant="outline" size="md" className="bg-background-0 rounded-lg border-outline-200 h-11">
-        <InputSlot className="pl-3">
-          <InputIcon as={Search} className="text-typography-400" />
-        </InputSlot>
-        <InputField value={query} onChangeText={setQuery} placeholder="Name oder Benutzername eingeben" accessibilityLabel={`Person für ${circle.name} suchen`} autoCapitalize="none" autoCorrect={false} />
-      </Input>
+      <SearchField value={query} onChangeText={setQuery} placeholder="Name oder Benutzername" accessibilityLabel={`Person für ${circle.name} suchen`} />
       {deferred.length >= 2 && suggestions.isError && <Banner tone="danger">{errorMessage(suggestions.error)}</Banner>}
       {deferred.length >= 2 && !suggestions.isPending && hits.length === 0 && !suggestions.isError && (
         <Text size="sm" className="text-typography-500 px-1">Niemand gefunden. Konten legt die Verwaltung unter „Konten“ an.</Text>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 import { HStack } from './ui/hstack';
 import { Pressable } from './ui/pressable';
 import { Text } from './ui/text';
@@ -35,6 +35,8 @@ export function Chips<T extends string>({ options, value, onChange, label }: { o
  * Reiter innerhalb einer Seite (z. B. Inhalte / Teilnehmende). Am Handy über die volle Breite,
  * ab 900 px kompakt links mit Unterstrich (README, Abschnitt 3 „Dichte“).
  */
+const NO_OUTLINE = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : undefined;
+
 export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const wide = useIsWide();
   if (wide)
@@ -49,7 +51,9 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={o.label}
-              className={`min-h-10 px-3 items-center justify-center border-b-2 -mb-px ${active ? 'border-primary-500' : 'border-transparent data-[hover=true]:border-outline-300'} data-[focus-visible=true]:bg-secondary-100`}
+              // Kein Browser-Fokusrahmen (wirkte nach dem Klick wie ein schwarzer Kasten); Tastaturfokus zeigt der helle Hintergrund.
+              style={NO_OUTLINE}
+              className={`min-h-10 px-3 items-center justify-center border-b-2 -mb-px rounded-t-md ${active ? 'border-primary-500' : 'border-transparent data-[hover=true]:border-outline-300'} data-[focus-visible=true]:bg-secondary-100`}
             >
               <Text size="sm" className={active ? 'text-primary-500 font-semibold' : 'text-typography-600 font-medium'}>
                 {o.label}

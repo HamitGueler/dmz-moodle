@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check } from 'lucide-react-native';
+import { Check, Plus } from 'lucide-react-native';
 import { Banner } from './Layout';
 import { HStack } from './ui/hstack';
 import { Icon } from './ui/icon';
@@ -9,6 +9,7 @@ import { VStack } from './ui/vstack';
 import { errorMessage } from '../data/api';
 import { useCircles } from '../data/queries';
 import type { CourseAudience } from '../data/types';
+import { useIsWide } from '../theme/useLayout';
 
 export type AudienceValue = { audience: CourseAudience; circleIds: string[] };
 
@@ -22,6 +23,7 @@ export const audienceError = (v: AudienceValue) => (v.audience === 'Circles' && 
  */
 export function AudienceFields({ value, onChange, error }: { value: AudienceValue; onChange: (v: AudienceValue) => void; error?: string }) {
   const circles = useCircles();
+  const wide = useIsWide();
   const toggle = (id: string) => {
     const circleIds = value.circleIds.includes(id) ? value.circleIds.filter((x) => x !== id) : [...value.circleIds, id];
     onChange({ audience: circleIds.length > 0 ? 'Circles' : 'Enrolled', circleIds });
@@ -42,9 +44,10 @@ export function AudienceFields({ value, onChange, error }: { value: AudienceValu
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked }}
                 accessibilityLabel={c.name}
-                className={`min-h-12 px-3 flex-row items-center gap-2 rounded-lg border ${checked ? 'bg-tertiary-100 border-tertiary-500' : 'bg-background-0 border-outline-200 data-[hover=true]:border-outline-300'} data-[focus-visible=true]:border-primary-500`}
+                className={`${wide ? 'min-h-9' : 'min-h-12'} px-3 flex-row items-center gap-2 rounded-lg border ${checked ? 'bg-tertiary-100 border-tertiary-500' : 'bg-background-0 border-outline-200 data-[hover=true]:border-outline-300'} data-[focus-visible=true]:border-primary-500`}
               >
-                <Icon as={Check} size="sm" className={checked ? 'text-tertiary-800' : 'text-transparent'} />
+                {/* Nicht gewählt: Plus statt unsichtbarem Haken, sonst wirkt der Abstand links leer. */}
+                <Icon as={checked ? Check : Plus} size="sm" className={checked ? 'text-tertiary-800' : 'text-typography-400'} />
                 <Text size="sm" className={checked ? 'text-tertiary-800 font-semibold' : 'text-typography-700'}>{c.name}</Text>
               </Pressable>
             );

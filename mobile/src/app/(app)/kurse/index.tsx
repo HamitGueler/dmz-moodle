@@ -1,14 +1,14 @@
 import React, { useDeferredValue, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { BookOpen, KeyRound, Plus, Search, SearchX } from 'lucide-react-native';
+import { BookOpen, KeyRound, Plus, SearchX } from 'lucide-react-native';
 import { ActionButton } from '../../../components/buttons';
 import { Chips, Segmented } from '../../../components/Chips';
+import { SearchField } from '../../../components/fields';
 import { CourseCard, CourseGrid } from '../../../components/CourseCard';
 import { EmptyState, Screen } from '../../../components/Layout';
 import { ErrorState, LoadingList } from '../../../components/states';
 import { FadeIn } from '../../../components/motion';
 import { HStack } from '../../../components/ui/hstack';
-import { Input, InputField, InputIcon, InputSlot } from '../../../components/ui/input';
 import { Text } from '../../../components/ui/text';
 import { useUser } from '../../../auth/session';
 import { useCourses } from '../../../data/queries';
@@ -37,18 +37,24 @@ export default function CoursesScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const params = useLocalSearchParams<{ ansicht?: string }>();
-  const view: View = isView(params.ansicht) ? params.ansicht : teacher ? 'leite' : 'kreis';
+  const admin = user.role === 'Admin';
+  const view: View = isView(params.ansicht) ? params.ansicht : admin ? 'alle' : teacher ? 'leite' : 'kreis';
   const deferredSearch = useDeferredValue(search.trim());
   const courses = useCourses({ search: deferredSearch || undefined, status: filter === 'all' ? undefined : filter, scope: view === 'alle' ? 'all' : 'mine' });
   const all = courses.data?.items ?? [];
   const groups = groupCourses(all, user);
   const items = view === 'alle' ? all : groups[view];
   const filtered = deferredSearch !== '' || filter !== 'all';
+  // Schüler·innen sehen immer „Mein Kreis“ und „Weitere Kurse“. Lehrkräfte und Admins lernen nur manchmal
+  // selbst mit: dort erscheinen diese beiden Reiter erst, wenn sie Kurse enthalten (keine leeren „(0)“-Reiter).
+  // Admins sehen „Ich leite“ ebenfalls nur, wenn sie selbst Kurse leiten; ihr Standard ist „Alle Kurse“.
+  const learnerTab = (g: 'kreis' | 'weitere') => !teacher || groups[g].length > 0 || view === g;
+  const leiteTab = teacher && (!admin || groups.leite.length > 0 || view === 'leite');
   const views: { value: View; label: string }[] = [
-    ...(teacher ? [{ value: 'leite' as const, label: `${courseGroupLabel.leite} (${groups.leite.length})` }] : []),
-    { value: 'kreis', label: `${courseGroupLabel.kreis} (${groups.kreis.length})` },
-    { value: 'weitere', label: `${courseGroupLabel.weitere} (${groups.weitere.length})` },
-    ...(user.role === 'Admin' ? [{ value: 'alle' as const, label: 'Alle Kurse' }] : []),
+    ...(leiteTab ? [{ value: 'leite' as const, label: `${courseGroupLabel.leite} (${groups.leite.length})` }] : []),
+    ...(learnerTab('kreis') ? [{ value: 'kreis' as const, label: `${courseGroupLabel.kreis} (${groups.kreis.length})` }] : []),
+    ...(learnerTab('weitere') ? [{ value: 'weitere' as const, label: `${courseGroupLabel.weitere} (${groups.weitere.length})` }] : []),
+    ...(admin ? [{ value: 'alle' as const, label: 'Alle Kurse' }] : []),
   ];
 
   const filters: { value: Filter; label: string }[] = teacher
@@ -70,14 +76,10 @@ export default function CoursesScreen() {
       }
     >
       <HStack className="gap-3 items-center flex-wrap">
-        <Input variant="outline" size="xl" className="flex-1 min-w-[240px] bg-background-0 rounded-xl border-outline-200 h-12">
-          <InputSlot className="pl-3">
-            <InputIcon as={Search} className="text-typography-400" />
-          </InputSlot>
-          <InputField value={search} onChangeText={setSearch} placeholder="Kurse durchsuchen" accessibilityLabel="Kurse durchsuchen" className="text-base" autoCorrect={false} />
-        </Input>
+        <SearchField className="flex-1 min-w-[240px]" value={search} onChangeText={setSearch} placeholder="Kurse durchsuchen" accessibilityLabel="Kurse durchsuchen" />
       </HStack>
-      <Segmented options={views} value={view} onChange={(v) => router.setParams({ ansicht: v })} />
+      {/* Nur ein Reiter: keine Reiterleiste (ein einzelner Reiter wirkt wie ein Fehler). */}
+      {views.length > 1 && <Segmented options={views} value={view} onChange={(v) => router.setParams({ ansicht: v })} />}
       <Chips label="Status filtern" options={filters} value={filter} onChange={setFilter} />
 
       {courses.isPending ? (
@@ -124,7 +126,7 @@ export default function CoursesScreen() {
         <CourseGrid columns={columns}>
           {items.map((c, i) => (
             <FadeIn key={c.id} index={i} style={{ flex: 1 }}>
-              <CourseCard course={c} onPress={() => router.push(`/kurse/${c.id}`)} />
+              <CourseCard course={c} />
             </FadeIn>
           ))}
         </CourseGrid>

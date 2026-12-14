@@ -51,7 +51,15 @@ export function CourseScreen({ tab }: { tab: CourseTab }) {
   };
 
   return (
-    <Screen title={c?.title ?? 'Kurs'} onBack={back} narrow={false} onRefresh={() => course.refetch()} refreshing={course.isRefetching}>
+    <Screen
+      title={c?.title ?? 'Kurs'}
+      onBack={back}
+      breadcrumbs={[
+        { label: 'Kurse', href: '/kurse' },
+        { label: c?.title ?? 'Kurs', href: `/kurse/${id}` },
+        ...(tab === 'teilnehmende' ? [{ label: 'Teilnehmende' }] : []),
+      ]}
+      narrow={false} onRefresh={() => course.refetch()} refreshing={course.isRefetching}>
       {course.isPending ? (
         <LoadingList rows={3} />
       ) : course.isError ? (

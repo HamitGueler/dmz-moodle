@@ -5,15 +5,17 @@ import { BannerPicker } from '../../../../components/course/BannerPicker';
 import { Screen } from '../../../../components/Layout';
 import { ErrorState, LoadingList } from '../../../../components/states';
 import { useCourse, useCourseActions } from '../../../../data/queries';
+import { useCourseCrumbs } from '../../../../navigation/crumbs';
 
 export default function EditCourseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const crumbs = useCourseCrumbs(id, { tail: ['Bearbeiten'] });
   const router = useRouter();
   const course = useCourse(id);
   const actions = useCourseActions(course.data);
   const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}`));
   return (
-    <Screen title="Kurs bearbeiten" onBack={back}>
+    <Screen title="Kurs bearbeiten" onBack={back} breadcrumbs={crumbs}>
       {course.isPending ? (
         <LoadingList rows={1} />
       ) : course.isError ? (

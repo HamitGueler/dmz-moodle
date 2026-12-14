@@ -1,7 +1,7 @@
 import { useIsWide } from '../theme/useLayout';
 import React from 'react';
 import { Platform, TextInputProps } from 'react-native';
-import { ChevronDown, CircleAlert, Eye, EyeOff } from 'lucide-react-native';
+import { ChevronDown, CircleAlert, Eye, EyeOff, Search } from 'lucide-react-native';
 import {
   FormControl,
   FormControlError,
@@ -235,5 +235,21 @@ export function SelectField<T extends string | number>({ label, value, options, 
         </FormControlHelper>
       ) : null}
     </FormControl>
+  );
+}
+
+/**
+ * Suchfeld mit Lupe, überall gleich hoch wie die anderen Felder (README, Abschnitt 3 „Dichte“):
+ * am Handy 48 dp, ab 900 px 40 px. className setzt nur Breite/Flex (z. B. "flex-1 min-w-[220px]").
+ */
+export function SearchField({ value, onChangeText, placeholder, accessibilityLabel, className }: { value: string; onChangeText: (v: string) => void; placeholder: string; accessibilityLabel: string; className?: string }) {
+  const wide = useIsWide();
+  return (
+    <Input variant="outline" size={wide ? 'md' : 'xl'} className={`bg-background-0 border-outline-200 ${wide ? 'h-10 rounded-lg' : 'h-12 rounded-xl'} ${className ?? ''}`}>
+      <InputSlot className="pl-3">
+        <InputIcon as={Search} className="text-typography-400" />
+      </InputSlot>
+      <InputField value={value} onChangeText={onChangeText} placeholder={placeholder} accessibilityLabel={accessibilityLabel} autoCapitalize="none" autoCorrect={false} className={wide ? 'text-sm' : 'text-base'} />
+    </Input>
   );
 }

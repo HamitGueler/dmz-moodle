@@ -1,7 +1,7 @@
 import React from 'react';
 import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, CircleAlert, CircleCheck, FlaskConical, Info, LucideIcon, TriangleAlert } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, FlaskConical, Info, LucideIcon, TriangleAlert } from 'lucide-react-native';
 import { Alert, AlertIcon, AlertText } from './ui/alert';
 import { Box } from './ui/box';
 import { Button, ButtonText } from './ui/button';
@@ -18,12 +18,15 @@ import { FadeIn } from './motion';
 import { useThemeColors } from '../theme/useThemeColors';
 import { layout } from '../theme';
 import { useIsWide } from '../theme/useLayout';
+import { Link, type Href } from 'expo-router';
 
 /**
  * Seitengerüst und wiederkehrende Kompositionen aus gluestack-ui-Komponenten
  * (README, Abschnitt 3). Farben und Abstände kommen über Tailwind-Klassen, deren
  * Werte aus src/theme erzeugt werden.
  */
+
+export type Crumb = { label: string; href?: Href };
 
 type ScreenProps = {
   title: string;
@@ -38,11 +41,16 @@ type ScreenProps = {
   /** Herunterziehen zum Aktualisieren (nur Server-Modus, siehe useRefreshProps). */
   onRefresh?: () => void;
   refreshing?: boolean;
+  /**
+   * Pfad über dem Titel (nur ab 900 px), z. B. Kurse › Tajwid › Teilnehmende. Spiegelt die Adresse
+   * (README, Abschnitt 3 „Adressen“); jeder Teil außer dem letzten ist ein echter Link.
+   */
+  breadcrumbs?: Crumb[];
   /** Schmalere Inhaltsbreite auf großen Bildschirmen. Standard: ja bei Unterseiten mit Zurück (Detail, Formular). */
   narrow?: boolean;
 };
 
-export function Screen({ title, subtitle, onBack, headerRight, footer, children, hasTabBar = true, onRefresh, refreshing = false, narrow }: ScreenProps) {
+export function Screen({ title, subtitle, onBack, headerRight, footer, children, hasTabBar = true, onRefresh, refreshing = false, narrow, breadcrumbs }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const { primary } = useThemeColors();
   const wide = useIsWide();
@@ -53,6 +61,7 @@ export function Screen({ title, subtitle, onBack, headerRight, footer, children,
   return (
     <KeyboardAvoidingView className="flex-1 bg-background-50" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Box className="pb-3 bg-background-50" style={{ paddingTop: insets.top + (wide ? 24 : 8), paddingHorizontal: gutter }}>
+        {wide && !!breadcrumbs?.length && <Breadcrumbs items={breadcrumbs} style={column} />}
         <HStack className="items-center gap-2 min-h-11" style={column}>
           {onBack && (
             <Pressable
@@ -90,6 +99,30 @@ export function Screen({ title, subtitle, onBack, headerRight, footer, children,
         </Box>
       )}
     </KeyboardAvoidingView>
+  );
+}
+
+function Breadcrumbs({ items, style }: { items: Crumb[]; style?: StyleProp<ViewStyle> }) {
+  return (
+    <HStack className="items-center gap-1 mb-1 flex-wrap" style={style} accessibilityLabel={`Pfad: ${items.map((c) => c.label).join(', ')}`}>
+      {items.map((c, i) => {
+        const last = i === items.length - 1;
+        return (
+          <HStack key={`${i}-${c.label}`} className="items-center gap-1">
+            {c.href && !last ? (
+              <Link href={c.href} className="text-sm text-typography-500 hover:text-primary-500 hover:underline" numberOfLines={1}>
+                {c.label}
+              </Link>
+            ) : (
+              <Text size="sm" numberOfLines={1} className={last ? 'text-typography-800 font-medium' : 'text-typography-500'}>
+                {c.label}
+              </Text>
+            )}
+            {!last && <Icon as={ChevronRight} size="xs" className="text-typography-400" />}
+          </HStack>
+        );
+      })}
+    </HStack>
   );
 }
 

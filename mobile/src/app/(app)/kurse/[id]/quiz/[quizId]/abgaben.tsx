@@ -18,6 +18,7 @@ import { useQuiz, useQuizActions, useQuizSubmissions } from '../../../../../../d
 import type { QuizDetail, Submission } from '../../../../../../data/types';
 import { formatDateTime, plural, scoreLabel } from '../../../../../../domain/format';
 import { groupSubmissions, type SubmissionGroup } from '../../../../../../domain/submissionGroups';
+import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
 
 /** Abgaben eines Quiz: Übersicht und Bewertung der Textaufgaben durch die Kursleitung. */
 export default function SubmissionsScreen() {
@@ -25,10 +26,11 @@ export default function SubmissionsScreen() {
   const router = useRouter();
   const quiz = useQuiz(id, quizId);
   const subs = useQuizSubmissions(id, quizId);
+  const crumbs = useCourseCrumbs(id, { quizId, tail: ['Abgaben'] });
   const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}/quiz/${quizId}`));
   const awaiting = subs.data?.filter((s) => s.status === 'AwaitingReview').length ?? 0;
   return (
-    <Screen title={quiz.data ? `Abgaben: ${quiz.data.title}` : 'Abgaben'} onBack={back} onRefresh={() => subs.refetch()} refreshing={subs.isRefetching}>
+    <Screen title={quiz.data ? `Abgaben: ${quiz.data.title}` : 'Abgaben'} onBack={back} breadcrumbs={crumbs} onRefresh={() => subs.refetch()} refreshing={subs.isRefetching}>
       {quiz.isPending || subs.isPending ? (
         <LoadingList rows={3} />
       ) : quiz.isError || subs.isError ? (

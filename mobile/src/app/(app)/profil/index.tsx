@@ -14,7 +14,7 @@ import { VStack } from '../../../components/ui/vstack';
 import { useSession, useUser } from '../../../auth/session';
 import { Appearance, useAppearance } from '../../../data/appearance';
 import { errorMessage } from '../../../data/api';
-import { isPreview } from '../../../data/config';
+import { isPreview, BUILD } from '../../../data/config';
 import { useCircles } from '../../../data/queries';
 import { circleStatusLabel, formatDate, roleLabel } from '../../../domain/format';
 
@@ -68,7 +68,7 @@ export default function ProfileScreen() {
         <ActionButton label="Abmelden" icon={LogOut} variant="danger" onPress={() => setConfirmLogout(true)} />
       </HStack>
       <Text size="xs" className="text-typography-400">
-        DMZ Moodle {isPreview ? '· Vorschau ohne Server' : ''} · Deine Daten werden nur für den Unterricht genutzt.
+        DMZ Moodle {isPreview ? '· Vorschau ohne Server' : ''} · Deine Daten werden nur für den Unterricht genutzt. Stand: {BUILD}
       </Text>
       <ConfirmDialog isOpen={confirmLogout} title="Abmelden?" message="Du kannst dich jederzeit wieder anmelden." confirmLabel="Abmelden" onConfirm={() => void logout()} onClose={() => setConfirmLogout(false)} />
     </Screen>

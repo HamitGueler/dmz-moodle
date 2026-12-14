@@ -37,7 +37,7 @@ export default function JoinCourseScreen() {
   };
 
   return (
-    <Screen title="Kurs beitreten" onBack={back}>
+    <Screen title="Kurs beitreten" onBack={back} breadcrumbs={[{ label: 'Kurse', href: '/kurse' }, { label: 'Kurs beitreten' }]}>
       <Panel className="gap-4 p-5">
         <Center className="w-14 h-14 rounded-2xl bg-tertiary-100 self-start">
           <Icon as={KeyRound} size="xl" className="text-tertiary-700" />

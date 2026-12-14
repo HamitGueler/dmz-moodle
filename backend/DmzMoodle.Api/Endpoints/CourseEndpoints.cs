@@ -6,24 +6,40 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DmzMoodle.Api.Endpoints;
 
+public sealed record CircleRefDto(Guid Id, string Name);
+
 public sealed record CourseSummaryDto(
     Guid Id, string Title, string Description, CourseStatus Status, CourseRole? MyRole,
-    IReadOnlyList<string> Teachers, int StudentCount, int SectionCount, DateTimeOffset UpdatedAt);
+    IReadOnlyList<string> Teachers, int StudentCount, int SectionCount, DateTimeOffset UpdatedAt,
+    CourseAudience Audience, IReadOnlyList<CircleRefDto> Circles);
 
-public sealed record CoursePermissionsDto(bool CanManage, bool CanEditContent, bool CanDelete);
+public sealed record CoursePermissionsDto(bool CanManage, bool CanEditContent, bool CanDelete, bool CanCopy);
 
-public sealed record SectionDto(Guid Id, string Title, string Summary, int Position, bool Visible, string Version)
+public sealed record MaterialDto(
+    Guid Id, MaterialKind Kind, string Title, string? Body, string? Url,
+    string? FileName, string? ContentType, long? Size, int Position, DateTimeOffset UpdatedAt, string Version)
 {
-    public static SectionDto From(Section s) => new(s.Id, s.Title, s.Summary, s.Position, s.Visible, ETags.Format(s.Version));
+    public static MaterialDto From(Material m) =>
+        new(m.Id, m.Kind, m.Title, m.Body, m.Url, m.FileName, m.ContentType, m.Size, m.Position, m.UpdatedAt, ETags.Format(m.Version));
+}
+
+public sealed record SectionDto(Guid Id, string Title, string Summary, int Position, bool Visible, string Version, IReadOnlyList<MaterialDto> Materials)
+{
+    public static SectionDto From(Section s) => new(
+        s.Id, s.Title, s.Summary, s.Position, s.Visible, ETags.Format(s.Version),
+        s.Materials.OrderBy(m => m.Position).Select(MaterialDto.From).ToList());
 }
 
 public sealed record CourseDetailDto(
     Guid Id, string Title, string Description, CourseStatus Status, CourseRole? MyRole,
     IReadOnlyList<string> Teachers, int StudentCount, string? EnrollmentKey,
     CoursePermissionsDto Permissions, IReadOnlyList<SectionDto> Sections,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string Version);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string Version,
+    CourseAudience Audience, IReadOnlyList<CircleRefDto> Circles);
 
-public sealed record CourseRequest(string? Title, string? Description);
+/// <summary>Audience leer = unverändert (beim Anlegen: nur Eingeschriebene). CircleIds nur bei Audience = Circles.</summary>
+public sealed record CourseRequest(string? Title, string? Description, CourseAudience? Audience = null, IReadOnlyList<Guid>? CircleIds = null);
+public sealed record CopyCourseRequest(string? Title, CourseAudience? Audience = null, IReadOnlyList<Guid>? CircleIds = null);
 public sealed record StatusRequest(CourseStatus Status);
 public sealed record EnrollRequest(string? Key);
 public sealed record EnrollmentKeyDto(string? EnrollmentKey);
@@ -47,6 +63,7 @@ public static class CourseEndpoints
         courses.MapPut("/{id:guid}", UpdateCourse);
         courses.MapPost("/{id:guid}/status", ChangeStatus);
         courses.MapDelete("/{id:guid}", DeleteCourse);
+        courses.MapPost("/{id:guid}/copy", CopyCourse).RequireAuthorization(Policies.Teacher);
 
         courses.MapPost("/{id:guid}/enrollment-key", NewEnrollmentKey);
         courses.MapDelete("/{id:guid}/enrollment-key", DisableEnrollmentKey);
@@ -64,21 +81,29 @@ public static class CourseEndpoints
 
     // ---------- Hilfen ----------
 
-    private sealed record Access(Course Course, CourseRole? Membership, CurrentUser User)
+    internal sealed record Access(Course Course, CourseRole? Membership, CurrentUser User, bool ReachesUser = false)
     {
-        public bool CanView => CourseAccess.CanView(User.Role, Membership, Course.Status);
+        public bool CanView => CourseAccess.CanView(User.Role, Membership, Course.Status, ReachesUser);
         public bool CanManage => CourseAccess.CanManage(User.Role, Membership);
         public bool CanEditContent => CourseAccess.CanEditContent(User.Role, Membership, Course.Status);
         public bool CanDelete => CourseAccess.CanDelete(User.Role, Membership, Course.Status);
+        public bool CanCopy => CourseAccess.CanCopy(User.Role, Membership);
     }
 
-    private static async Task<Access?> LoadAsync(AppDbContext db, Guid id, HttpContext http, CancellationToken ct, bool requireView = true)
+    internal static async Task<Access?> LoadAsync(AppDbContext db, Guid id, HttpContext http, CancellationToken ct, bool requireView = true)
     {
         var user = CurrentUser.From(http.User);
         var course = await db.Courses.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (course is null) return null;
         var membership = await db.CourseMembers.Where(m => m.CourseId == id && m.UserId == user.Id).Select(m => (CourseRole?)m.Role).FirstOrDefaultAsync(ct);
-        var access = new Access(course, membership, user);
+        var reaches = false;
+        if (course.Audience != CourseAudience.Enrolled)
+        {
+            var me = await db.Users.AsNoTracking().Where(u => u.Id == user.Id).Select(u => new { u.CircleId, u.CircleStatus }).FirstAsync(ct);
+            var inCourseCircle = me.CircleId is { } circleId && await db.CourseCircles.AnyAsync(cc => cc.CourseId == id && cc.CircleId == circleId, ct);
+            reaches = CourseAccess.Reaches(course.Audience, me.CircleStatus, inCourseCircle);
+        }
+        var access = new Access(course, membership, user, reaches);
         // Wer den Kurs nicht sehen darf, erfährt auch nicht, dass es ihn gibt.
         // Ohne Sichtrecht nur für Mitglieder (eigenes Austreten), nie für Fremde.
         return access.CanView || (!requireView && membership is not null) ? access : null;
@@ -89,7 +114,7 @@ public static class CourseEndpoints
     private static async Task<bool> IsLastTeacherAsync(AppDbContext db, Guid courseId, CancellationToken ct) =>
         await db.CourseMembers.CountAsync(m => m.CourseId == courseId && m.Role == CourseRole.Teacher, ct) == 1;
 
-    private static void Touch(Course course, TimeProvider time)
+    internal static void Touch(Course course, TimeProvider time)
     {
         course.UpdatedAt = time.GetUtcNow();
         course.Version = Guid.NewGuid();
@@ -101,13 +126,41 @@ public static class CourseEndpoints
         var teachers = await db.CourseMembers.Where(m => m.CourseId == c.Id && m.Role == CourseRole.Teacher)
             .OrderBy(m => m.User!.DisplayName).Select(m => m.User!.DisplayName).ToListAsync(ct);
         var students = await db.CourseMembers.CountAsync(m => m.CourseId == c.Id && m.Role == CourseRole.Student, ct);
-        var sections = await db.Sections.AsNoTracking().Where(s => s.CourseId == c.Id).OrderBy(s => s.Position).ToListAsync(ct);
+        var sections = await db.Sections.AsNoTracking().Include(s => s.Materials).Where(s => s.CourseId == c.Id).OrderBy(s => s.Position).ToListAsync(ct);
         var visible = sections.Where(s => CourseAccess.CanSeeSection(access.CanManage, s.Visible)).Select(SectionDto.From).ToList();
+        var circles = await CirclesOfAsync(db, c.Id, ct);
         return new CourseDetailDto(
             c.Id, c.Title, c.Description, c.Status, access.Membership, teachers, students,
             access.CanManage ? c.EnrollmentKey : null,
-            new CoursePermissionsDto(access.CanManage, access.CanEditContent, access.CanDelete),
-            visible, c.CreatedAt, c.UpdatedAt, ETags.Format(c.Version));
+            new CoursePermissionsDto(access.CanManage, access.CanEditContent, access.CanDelete, access.CanCopy),
+            visible, c.CreatedAt, c.UpdatedAt, ETags.Format(c.Version), c.Audience, circles);
+    }
+
+    private static Task<List<CircleRefDto>> CirclesOfAsync(AppDbContext db, Guid courseId, CancellationToken ct) =>
+        db.CourseCircles.AsNoTracking().Where(cc => cc.CourseId == courseId)
+            .OrderBy(cc => cc.Circle!.Position).ThenBy(cc => cc.Circle!.Name)
+            .Select(cc => new CircleRefDto(cc.CircleId, cc.Circle!.Name)).ToListAsync(ct);
+
+    /// <summary>Zielgruppe prüfen: Kreiskurse brauchen mindestens einen vorhandenen Kreis.</summary>
+    private static async Task<(IResult? Error, List<Guid> CircleIds)> ValidateAudienceAsync(
+        AppDbContext db, CourseAudience audience, IReadOnlyList<Guid>? circleIds, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(audience)) return (Problems.BadRequest("Unbekannte Zielgruppe."), []);
+        if (audience != CourseAudience.Circles) return (null, []);
+        var ids = (circleIds ?? []).Distinct().ToList();
+        if (ids.Count == 0) return (Problems.BadRequest("Bitte mindestens einen Kreis auswählen."), []);
+        if (await db.Circles.CountAsync(c => ids.Contains(c.Id), ct) != ids.Count)
+            return (Problems.BadRequest("Mindestens ein Kreis existiert nicht mehr. Bitte neu auswählen."), []);
+        return (null, ids);
+    }
+
+    private static async Task SetAudienceAsync(AppDbContext db, Course course, CourseAudience audience, List<Guid> circleIds, CancellationToken ct)
+    {
+        course.Audience = audience;
+        var existing = await db.CourseCircles.Where(cc => cc.CourseId == course.Id).ToListAsync(ct);
+        db.CourseCircles.RemoveRange(existing.Where(cc => !circleIds.Contains(cc.CircleId)));
+        foreach (var id in circleIds.Where(id => existing.All(cc => cc.CircleId != id)))
+            db.CourseCircles.Add(new CourseCircle { CourseId = course.Id, CircleId = id });
     }
 
     private static IResult DetailResult(HttpContext http, Course course, CourseDetailDto dto)
@@ -128,8 +181,15 @@ public static class CourseEndpoints
         var all = scope == "all" && user.IsAdmin;
         if (!all)
         {
-            query = query.Where(c => c.Members.Any(m => m.UserId == user.Id
-                && (m.Role == CourseRole.Teacher || c.Status != CourseStatus.Draft)));
+            // Gleiche Regel wie CourseAccess.CanView, als Abfrage: eigene Kurse plus veröffentlichte Kurse,
+            // die das Konto über die Zielgruppe erreicht (ganze Gemeinschaft oder bestätigter Kreis).
+            var me = await db.Users.AsNoTracking().Where(u => u.Id == user.Id).Select(u => new { u.CircleId, u.CircleStatus }).FirstAsync(ct);
+            var myCircle = me.CircleStatus == CircleStatus.Confirmed ? me.CircleId : null;
+            query = query.Where(c =>
+                c.Members.Any(m => m.UserId == user.Id && (m.Role == CourseRole.Teacher || c.Status != CourseStatus.Draft))
+                || (c.Status == CourseStatus.Published
+                    && (c.Audience == CourseAudience.Community
+                        || (c.Audience == CourseAudience.Circles && myCircle != null && c.Circles.Any(cc => cc.CircleId == myCircle)))));
         }
         if (status is not null) query = query.Where(c => c.Status == status);
         if (!string.IsNullOrWhiteSpace(search))
@@ -149,13 +209,15 @@ public static class CourseEndpoints
                 c.Description,
                 c.Status,
                 c.UpdatedAt,
+                c.Audience,
+                Circles = c.Circles.OrderBy(cc => cc.Circle!.Position).Select(cc => new CircleRefDto(cc.CircleId, cc.Circle!.Name)).ToList(),
                 MyRole = c.Members.Where(m => m.UserId == user.Id).Select(m => (CourseRole?)m.Role).FirstOrDefault(),
                 Teachers = c.Members.Where(m => m.Role == CourseRole.Teacher).OrderBy(m => m.User!.DisplayName).Select(m => m.User!.DisplayName).ToList(),
                 Students = c.Members.Count(m => m.Role == CourseRole.Student),
                 Sections = c.Sections.Count(s => s.Visible || c.Members.Any(m => m.UserId == user.Id && m.Role == CourseRole.Teacher) || user.Role == UserRole.Admin),
             })
             .ToListAsync(ct);
-        var items = rows.Select(r => new CourseSummaryDto(r.Id, r.Title, Shorten(r.Description), r.Status, r.MyRole, r.Teachers, r.Students, r.Sections, r.UpdatedAt)).ToList();
+        var items = rows.Select(r => new CourseSummaryDto(r.Id, r.Title, Shorten(r.Description), r.Status, r.MyRole, r.Teachers, r.Students, r.Sections, r.UpdatedAt, r.Audience, r.Circles)).ToList();
         return Results.Ok(new PagedResult<CourseSummaryDto>(items, total, p, size));
     }
 
@@ -166,6 +228,8 @@ public static class CourseEndpoints
         if (Problems.FirstError(Validation.CourseTitleError(req.Title), Validation.CourseDescriptionError(req.Description)) is { } invalid) return invalid;
         var user = CurrentUser.From(http.User);
         if (!CourseAccess.CanCreateCourse(user.Role)) return Problems.Forbidden();
+        var (audienceError, circleIds) = await ValidateAudienceAsync(db, req.Audience ?? CourseAudience.Enrolled, req.CircleIds, ct);
+        if (audienceError is not null) return audienceError;
         var now = time.GetUtcNow();
         var course = new Course
         {
@@ -179,6 +243,7 @@ public static class CourseEndpoints
         // Ein leerer erster Abschnitt, damit der Kurs sofort strukturiert befüllt werden kann.
         course.Sections.Add(new Section { Title = "Allgemeines", Position = 0 });
         db.Courses.Add(course);
+        await SetAudienceAsync(db, course, req.Audience ?? CourseAudience.Enrolled, circleIds, ct);
         Audit.Add(db, time, user.Id, "course.created", "course", course.Id);
         await db.SaveChangesAsync(ct);
         var access = new Access(course, CourseRole.Teacher, user);
@@ -199,6 +264,12 @@ public static class CourseEndpoints
         if (!access.CanEditContent) return Problems.Forbidden(access.CanManage ? "Archivierte Kurse können nicht bearbeitet werden. Stelle den Kurs zuerst wieder her." : "Dafür fehlt dir die Berechtigung.");
         if (!ETags.Matches(http, access.Course.Version)) return Problems.Conflict();
         if (Problems.FirstError(Validation.CourseTitleError(req.Title), Validation.CourseDescriptionError(req.Description)) is { } invalid) return invalid;
+        if (req.Audience is { } audience)
+        {
+            var (audienceError, circleIds) = await ValidateAudienceAsync(db, audience, req.CircleIds, ct);
+            if (audienceError is not null) return audienceError;
+            await SetAudienceAsync(db, access.Course, audience, circleIds, ct);
+        }
         access.Course.Title = req.Title!.Trim();
         access.Course.Description = req.Description?.Trim() ?? string.Empty;
         Touch(access.Course, time);
@@ -223,17 +294,94 @@ public static class CourseEndpoints
         return DetailResult(http, access.Course, await DetailAsync(db, access, ct));
     }
 
-    private static async Task<IResult> DeleteCourse(Guid id, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> DeleteCourse(Guid id, HttpContext http, AppDbContext db, TimeProvider time, IFileStore files, ILoggerFactory logs, CancellationToken ct)
     {
         var access = await LoadAsync(db, id, http, ct);
         if (access is null) return Problems.NotFound(CourseNotFound);
         if (!access.CanManage) return Problems.Forbidden();
         if (!access.CanDelete) return Problems.BadRequest("Veröffentlichte Kurse bitte zuerst archivieren. Löschen geht nur bei Entwürfen und archivierten Kursen.");
         if (!ETags.Matches(http, access.Course.Version)) return Problems.Conflict();
+        var keys = await db.Materials.Where(m => m.StorageKey != null && db.Sections.Any(s => s.Id == m.SectionId && s.CourseId == id))
+            .Select(m => m.StorageKey!).ToListAsync(ct);
         db.Courses.Remove(access.Course);
         Audit.Add(db, time, access.User.Id, "course.deleted", "course", id, access.Course.Title);
         if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
+        await MaterialEndpoints.DeleteFilesAsync(files, keys, logs);
         return Results.NoContent();
+    }
+
+    private static async Task<IResult> CopyCourse(Guid id, CopyCourseRequest req, HttpContext http, AppDbContext db, TimeProvider time, IFileStore files, ILoggerFactory logs, CancellationToken ct)
+    {
+        var access = await LoadAsync(db, id, http, ct);
+        if (access is null) return Problems.NotFound(CourseNotFound);
+        if (!access.CanCopy) return Problems.Forbidden();
+        var source = access.Course;
+        var title = string.IsNullOrWhiteSpace(req.Title) ? CopyTitle(source.Title) : req.Title;
+        if (Validation.CourseTitleError(title) is { } titleError) return Problems.BadRequest(titleError);
+        var audience = req.Audience ?? source.Audience;
+        var requestedCircles = req.Audience is null ? await db.CourseCircles.Where(cc => cc.CourseId == id).Select(cc => cc.CircleId).ToListAsync(ct) : req.CircleIds;
+        var (audienceError, circleIds) = await ValidateAudienceAsync(db, audience, requestedCircles, ct);
+        if (audienceError is not null) return audienceError;
+
+        var now = time.GetUtcNow();
+        // Kopie startet immer als Entwurf, ohne Teilnehmende und ohne Schlüssel; Lehrkraft ist, wer kopiert.
+        var copy = new Course { Title = title.Trim(), Description = source.Description, CreatedById = access.User.Id, CreatedAt = now, UpdatedAt = now };
+        copy.Members.Add(new CourseMember { UserId = access.User.Id, Role = CourseRole.Teacher, JoinedAt = now });
+        var sections = await db.Sections.AsNoTracking().Include(s => s.Materials).Where(s => s.CourseId == id).OrderBy(s => s.Position).ToListAsync(ct);
+        var copiedKeys = new List<string>();
+        try
+        {
+            foreach (var s in sections)
+            {
+                var section = new Section { Title = s.Title, Summary = s.Summary, Position = s.Position, Visible = s.Visible };
+                foreach (var m in s.Materials.OrderBy(m => m.Position))
+                {
+                    string? key = null;
+                    if (m.StorageKey is not null)
+                    {
+                        key = Guid.NewGuid().ToString("N");
+                        await files.CopyAsync(m.StorageKey, key, ct);
+                        copiedKeys.Add(key);
+                    }
+                    section.Materials.Add(new Material
+                    {
+                        Kind = m.Kind,
+                        Title = m.Title,
+                        Body = m.Body,
+                        Url = m.Url,
+                        StorageKey = key,
+                        FileName = m.FileName,
+                        ContentType = m.ContentType,
+                        Size = m.Size,
+                        Position = m.Position,
+                        CreatedById = access.User.Id,
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                    });
+                }
+                copy.Sections.Add(section);
+            }
+            db.Courses.Add(copy);
+            await SetAudienceAsync(db, copy, audience, circleIds, ct);
+            Audit.Add(db, time, access.User.Id, "course.copied", "course", copy.Id, $"von {id}");
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // Keine verwaisten Dateien, wenn das Kopieren scheitert.
+            await MaterialEndpoints.DeleteFilesAsync(files, copiedKeys, logs);
+            throw;
+        }
+        var copyAccess = new Access(copy, CourseRole.Teacher, access.User);
+        ETags.Set(http, copy.Version);
+        return Results.Created($"/api/v1/courses/{copy.Id}", await DetailAsync(db, copyAccess, ct));
+    }
+
+    private static string CopyTitle(string title)
+    {
+        const string suffix = " (Kopie)";
+        var max = Validation.CourseTitleMax - suffix.Length;
+        return (title.Length > max ? title[..max].TrimEnd() : title) + suffix;
     }
 
     // ---------- Einschreibung ----------
@@ -358,7 +506,7 @@ public static class CourseEndpoints
         var access = await LoadAsync(db, id, http, ct);
         if (access is null) return Problems.NotFound(CourseNotFound);
         if (!access.CanEditContent) return Problems.Forbidden();
-        var section = await db.Sections.FirstOrDefaultAsync(s => s.Id == sectionId && s.CourseId == id, ct);
+        var section = await db.Sections.Include(s => s.Materials).FirstOrDefaultAsync(s => s.Id == sectionId && s.CourseId == id, ct);
         if (section is null) return Problems.NotFound("Abschnitt nicht gefunden.");
         if (!ETags.Matches(http, section.Version)) return Problems.Conflict();
         if (req.Title is not null || req.Summary is not null)
@@ -374,17 +522,19 @@ public static class CourseEndpoints
         return Results.Ok(SectionDto.From(section));
     }
 
-    private static async Task<IResult> DeleteSection(Guid id, Guid sectionId, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> DeleteSection(Guid id, Guid sectionId, HttpContext http, AppDbContext db, TimeProvider time, IFileStore files, ILoggerFactory logs, CancellationToken ct)
     {
         var access = await LoadAsync(db, id, http, ct);
         if (access is null) return Problems.NotFound(CourseNotFound);
         if (!access.CanEditContent) return Problems.Forbidden();
         var section = await db.Sections.FirstOrDefaultAsync(s => s.Id == sectionId && s.CourseId == id, ct);
         if (section is null) return Problems.NotFound("Abschnitt nicht gefunden.");
+        var keys = await db.Materials.Where(m => m.SectionId == sectionId && m.StorageKey != null).Select(m => m.StorageKey!).ToListAsync(ct);
         db.Sections.Remove(section);
         Touch(access.Course, time);
         Audit.Add(db, time, access.User.Id, "section.deleted", "section", sectionId, section.Title);
         if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
+        await MaterialEndpoints.DeleteFilesAsync(files, keys, logs);
         return Results.NoContent();
     }
 
@@ -393,7 +543,7 @@ public static class CourseEndpoints
         var access = await LoadAsync(db, id, http, ct);
         if (access is null) return Problems.NotFound(CourseNotFound);
         if (!access.CanEditContent) return Problems.Forbidden();
-        var sections = await db.Sections.Where(s => s.CourseId == id).ToListAsync(ct);
+        var sections = await db.Sections.Include(s => s.Materials).Where(s => s.CourseId == id).ToListAsync(ct);
         var ids = req.SectionIds ?? [];
         if (ids.Count != sections.Count || ids.Distinct().Count() != ids.Count || !sections.All(s => ids.Contains(s.Id)))
             return Problems.Conflict("Die Abschnitte haben sich inzwischen geändert. Bitte neu laden.");
@@ -411,7 +561,7 @@ public static class CourseEndpoints
         return Results.Ok(sections.OrderBy(s => s.Position).Select(SectionDto.From).ToList());
     }
 
-    private static async Task<bool> TrySaveAsync(AppDbContext db, CancellationToken ct)
+    internal static async Task<bool> TrySaveAsync(AppDbContext db, CancellationToken ct)
     {
         try
         {

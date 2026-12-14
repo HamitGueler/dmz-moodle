@@ -63,4 +63,37 @@ public class CourseAccessTests
     [InlineData(CourseStatus.Archived, false)]
     public void Selbsteinschreibung_nur_in_veroeffentlichte_Kurse(CourseStatus status, bool expected) =>
         Assert.Equal(expected, CourseAccess.CanSelfEnroll(status));
+
+    [Theory]
+    [InlineData(CourseAudience.Enrolled, CircleStatus.Confirmed, true, false)]
+    [InlineData(CourseAudience.Community, CircleStatus.None, false, true)]
+    [InlineData(CourseAudience.Circles, CircleStatus.Confirmed, true, true)]
+    [InlineData(CourseAudience.Circles, CircleStatus.Pending, true, false)]
+    [InlineData(CourseAudience.Circles, CircleStatus.Confirmed, false, false)]
+    public void Zielgruppe_erreicht_nur_passende_Konten(CourseAudience audience, CircleStatus status, bool match, bool expected) =>
+        Assert.Equal(expected, CourseAccess.Reaches(audience, status, match));
+
+    [Theory]
+    [InlineData(CourseStatus.Published, true)]
+    [InlineData(CourseStatus.Draft, false)]
+    [InlineData(CourseStatus.Archived, false)]
+    public void Ueber_Zielgruppe_nur_veroeffentlichte_Kurse_sichtbar(CourseStatus status, bool expected) =>
+        Assert.Equal(expected, CourseAccess.CanView(UserRole.Student, null, status, reachesUser: true));
+
+    [Theory]
+    [InlineData(UserRole.Teacher, CourseRole.Teacher, true)]
+    [InlineData(UserRole.Teacher, null, false)]
+    [InlineData(UserRole.Student, CourseRole.Teacher, false)]
+    [InlineData(UserRole.Admin, null, true)]
+    public void Kopieren(UserRole role, CourseRole? membership, bool expected) =>
+        Assert.Equal(expected, CourseAccess.CanCopy(role, membership));
+
+    [Fact]
+    public void Kreise_verwaltet_nur_Admin_zuordnen_auch_Lehrkraft()
+    {
+        Assert.True(CourseAccess.CanManageCircles(UserRole.Admin));
+        Assert.False(CourseAccess.CanManageCircles(UserRole.Teacher));
+        Assert.True(CourseAccess.CanAssignCircles(UserRole.Teacher));
+        Assert.False(CourseAccess.CanAssignCircles(UserRole.Student));
+    }
 }

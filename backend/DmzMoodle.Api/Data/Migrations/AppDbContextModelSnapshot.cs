@@ -62,11 +62,44 @@ namespace DmzMoodle.Api.Data.Migrations
                     b.ToTable("AuditEntries");
                 });
 
+            modelBuilder.Entity("DmzMoodle.Api.Data.Circle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Circles");
+                });
+
             modelBuilder.Entity("DmzMoodle.Api.Data.Course", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Audience")
+                        .HasColumnType("int");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -100,6 +133,8 @@ namespace DmzMoodle.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Audience");
+
                     b.HasIndex("EnrollmentKey")
                         .IsUnique()
                         .HasFilter("[EnrollmentKey] IS NOT NULL");
@@ -107,6 +142,21 @@ namespace DmzMoodle.Api.Data.Migrations
                     b.HasIndex("Status");
 
                     b.ToTable("Courses");
+                });
+
+            modelBuilder.Entity("DmzMoodle.Api.Data.CourseCircle", b =>
+                {
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CircleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CourseId", "CircleId");
+
+                    b.HasIndex("CircleId");
+
+                    b.ToTable("CourseCircles");
                 });
 
             modelBuilder.Entity("DmzMoodle.Api.Data.CourseMember", b =>
@@ -128,6 +178,73 @@ namespace DmzMoodle.Api.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("CourseMembers");
+                });
+
+            modelBuilder.Entity("DmzMoodle.Api.Data.Material", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Url")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StorageKey");
+
+                    b.HasIndex("SectionId", "Position");
+
+                    b.ToTable("Materials", t =>
+                        {
+                            t.HasCheckConstraint("CK_Materials_Kind", "(\"Kind\" = 0 AND \"Body\" IS NOT NULL AND \"Url\" IS NULL AND \"StorageKey\" IS NULL) OR (\"Kind\" = 1 AND \"Url\" IS NOT NULL AND \"Body\" IS NULL AND \"StorageKey\" IS NULL) OR (\"Kind\" = 2 AND \"StorageKey\" IS NOT NULL AND \"FileName\" IS NOT NULL AND \"ContentType\" IS NOT NULL AND \"Size\" IS NOT NULL AND \"Body\" IS NULL AND \"Url\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("DmzMoodle.Api.Data.Section", b =>
@@ -188,6 +305,12 @@ namespace DmzMoodle.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CircleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CircleStatus")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -225,7 +348,29 @@ namespace DmzMoodle.Api.Data.Migrations
                     b.HasIndex("Username")
                         .IsUnique();
 
-                    b.ToTable("Users");
+                    b.HasIndex("CircleId", "CircleStatus");
+
+                    b.ToTable("Users", t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_Circle", "(\"CircleId\" IS NULL AND \"CircleStatus\" = 0) OR (\"CircleId\" IS NOT NULL AND \"CircleStatus\" IN (1, 2))");
+                        });
+                });
+
+            modelBuilder.Entity("DmzMoodle.Api.Data.CourseCircle", b =>
+                {
+                    b.HasOne("DmzMoodle.Api.Data.Circle", "Circle")
+                        .WithMany()
+                        .HasForeignKey("CircleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DmzMoodle.Api.Data.Course", null)
+                        .WithMany("Circles")
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Circle");
                 });
 
             modelBuilder.Entity("DmzMoodle.Api.Data.CourseMember", b =>
@@ -247,6 +392,15 @@ namespace DmzMoodle.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("DmzMoodle.Api.Data.Material", b =>
+                {
+                    b.HasOne("DmzMoodle.Api.Data.Section", null)
+                        .WithMany("Materials")
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DmzMoodle.Api.Data.Section", b =>
                 {
                     b.HasOne("DmzMoodle.Api.Data.Course", null)
@@ -256,11 +410,28 @@ namespace DmzMoodle.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DmzMoodle.Api.Data.User", b =>
+                {
+                    b.HasOne("DmzMoodle.Api.Data.Circle", "Circle")
+                        .WithMany()
+                        .HasForeignKey("CircleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Circle");
+                });
+
             modelBuilder.Entity("DmzMoodle.Api.Data.Course", b =>
                 {
+                    b.Navigation("Circles");
+
                     b.Navigation("Members");
 
                     b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("DmzMoodle.Api.Data.Section", b =>
+                {
+                    b.Navigation("Materials");
                 });
 #pragma warning restore 612, 618
         }

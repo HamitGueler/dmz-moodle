@@ -14,6 +14,9 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddOpenApi();
 builder.AddDmzDatabase();
 builder.AddDmzAuth();
+var storage = builder.Configuration.GetSection(StorageOptions.Section).Get<StorageOptions>() ?? new StorageOptions();
+builder.Services.AddSingleton<IFileStore>(new LocalFileStore(Path.GetFullPath(storage.LocalPath, builder.Environment.ContentRootPath)));
+builder.Services.AddSingleton<FileLinks>();
 builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
 
 // Erlaubte Web-Ursprünge (z. B. GitHub Pages, Expo-Webserver). Leer = keine fremden Ursprünge.
@@ -48,6 +51,8 @@ var api = app.MapGroup("/api/v1");
 api.MapAuthEndpoints();
 api.MapAdminEndpoints();
 api.MapCourseEndpoints();
+api.MapCircleEndpoints();
+api.MapMaterialEndpoints();
 
 await Database.InitializeDatabaseAsync(app.Services);
 await AuthSetup.SeedAsync(app.Services, app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"));

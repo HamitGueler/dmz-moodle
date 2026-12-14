@@ -11,13 +11,35 @@ public static class CourseAccess
     public static bool CanCreateCourse(UserRole role) => role is UserRole.Teacher or UserRole.Admin;
 
     /// <summary>
-    /// Kurs sehen: Admin immer; Lehrkräfte des Kurses immer; Schüler nur, wenn eingeschrieben
-    /// und der Kurs nicht im Entwurf ist (archivierte Kurse bleiben lesbar).
+    /// Kurs sehen: Admin immer; Lehrkräfte des Kurses immer; Eingeschriebene, solange der Kurs
+    /// kein Entwurf ist (archivierte Kurse bleiben lesbar); alle anderen nur veröffentlichte Kurse,
+    /// die sie über die Zielgruppe erreichen (<paramref name="reachesUser"/>, siehe <see cref="Reaches"/>).
     /// </summary>
-    public static bool CanView(UserRole role, CourseRole? membership, CourseStatus status) =>
+    public static bool CanView(UserRole role, CourseRole? membership, CourseStatus status, bool reachesUser = false) =>
         role == UserRole.Admin
         || membership == CourseRole.Teacher
-        || (membership == CourseRole.Student && status != CourseStatus.Draft);
+        || (membership == CourseRole.Student && status != CourseStatus.Draft)
+        || (reachesUser && status == CourseStatus.Published);
+
+    /// <summary>
+    /// Erreicht ein Kurs das Konto über seine Zielgruppe? Gemeinschaftskurse erreichen alle,
+    /// Kreiskurse nur Konten mit <b>bestätigter</b> Zugehörigkeit zu einem der Kreise.
+    /// </summary>
+    public static bool Reaches(CourseAudience audience, CircleStatus circleStatus, bool userCircleIsCourseCircle) => audience switch
+    {
+        CourseAudience.Community => true,
+        CourseAudience.Circles => circleStatus == CircleStatus.Confirmed && userCircleIsCourseCircle,
+        _ => false,
+    };
+
+    /// <summary>Kreise anlegen, umbenennen, löschen: nur Admins.</summary>
+    public static bool CanManageCircles(UserRole role) => role == UserRole.Admin;
+
+    /// <summary>Personen Kreisen zuordnen und Kreiswahl bestätigen: Lehrkräfte und Admins.</summary>
+    public static bool CanAssignCircles(UserRole role) => role is UserRole.Teacher or UserRole.Admin;
+
+    /// <summary>Einen Kurs kopieren darf, wer ihn verwalten und selbst Kurse anlegen darf.</summary>
+    public static bool CanCopy(UserRole role, CourseRole? membership) => CanCreateCourse(role) && CanManage(role, membership);
 
     /// <summary>Kurs bearbeiten, Abschnitte und Teilnehmende verwalten: Admin oder Lehrkraft des Kurses.</summary>
     public static bool CanManage(UserRole role, CourseRole? membership) =>

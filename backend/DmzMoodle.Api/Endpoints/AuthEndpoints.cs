@@ -8,12 +8,13 @@ using Microsoft.EntityFrameworkCore;
 namespace DmzMoodle.Api.Endpoints;
 
 public sealed record LoginRequest(string? Username, string? Password);
-public sealed record RegisterRequest(string? Username, string? DisplayName, string? Password, string? CommunityCode);
+public sealed record RegisterRequest(string? Username, string? DisplayName, string? Password, string? CommunityCode, Guid? CircleId = null);
+public sealed record ChooseCircleRequest(Guid? CircleId);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 public sealed record UpdateProfileRequest(string? DisplayName);
-public sealed record UserDto(Guid Id, string Username, string DisplayName, UserRole Role, bool Disabled, bool MustChangePassword, DateTimeOffset CreatedAt)
+public sealed record UserDto(Guid Id, string Username, string DisplayName, UserRole Role, bool Disabled, bool MustChangePassword, DateTimeOffset CreatedAt, Guid? CircleId, CircleStatus CircleStatus)
 {
-    public static UserDto From(User u) => new(u.Id, u.Username, u.DisplayName, u.Role, u.Disabled, u.MustChangePassword, u.CreatedAt);
+    public static UserDto From(User u) => new(u.Id, u.Username, u.DisplayName, u.Role, u.Disabled, u.MustChangePassword, u.CreatedAt, u.CircleId, u.CircleStatus);
 }
 public sealed record TokenDto(string Token, DateTimeOffset ExpiresAt, UserDto User);
 
@@ -54,8 +55,19 @@ public static class AuthEndpoints
                 return Problems.BadRequest("Der Gemeinschaftscode stimmt nicht. Du erhältst ihn von deiner Lehrkraft.");
             if (await db.Users.AnyAsync(u => u.Username == username, ct))
                 return Problems.Conflict("Dieser Benutzername ist schon vergeben.");
+            if (req.CircleId is { } circleId && !await db.Circles.AnyAsync(c => c.Id == circleId, ct))
+                return Problems.BadRequest("Diesen Kreis gibt es nicht (mehr). Bitte neu auswählen.");
 
-            var user = new User { Username = username, DisplayName = req.DisplayName!.Trim(), Role = UserRole.Student, CreatedAt = time.GetUtcNow() };
+            // Selbst gewählter Kreis gilt erst nach Bestätigung durch Lehrkraft oder Admin.
+            var user = new User
+            {
+                Username = username,
+                DisplayName = req.DisplayName!.Trim(),
+                Role = UserRole.Student,
+                CreatedAt = time.GetUtcNow(),
+                CircleId = req.CircleId,
+                CircleStatus = req.CircleId is null ? CircleStatus.None : CircleStatus.Pending,
+            };
             user.PasswordHash = hasher.HashPassword(user, req.Password!);
             db.Users.Add(user);
             Audit.Add(db, time, user.Id, "user.registered", "user", user.Id);
@@ -87,6 +99,21 @@ public static class AuthEndpoints
             var current = CurrentUser.From(http.User);
             var user = await db.Users.FirstAsync(u => u.Id == current.Id, ct);
             user.DisplayName = req.DisplayName!.Trim();
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(UserDto.From(user));
+        });
+
+        // Eigenen Kreis wählen oder wechseln: wird wieder „ausstehend“, bis Lehrkraft oder Admin bestätigt.
+        me.MapPut("/circle", async (ChooseCircleRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct) =>
+        {
+            var current = CurrentUser.From(http.User);
+            var user = await db.Users.FirstAsync(u => u.Id == current.Id, ct);
+            if (req.CircleId == user.CircleId) return Results.Ok(UserDto.From(user));
+            if (req.CircleId is { } circleId && !await db.Circles.AnyAsync(c => c.Id == circleId, ct))
+                return Problems.BadRequest("Diesen Kreis gibt es nicht (mehr). Bitte neu auswählen.");
+            user.CircleId = req.CircleId;
+            user.CircleStatus = req.CircleId is null ? CircleStatus.None : CircleStatus.Pending;
+            Audit.Add(db, time, user.Id, "user.circle-requested", "user", user.Id, req.CircleId?.ToString());
             await db.SaveChangesAsync(ct);
             return Results.Ok(UserDto.From(user));
         });

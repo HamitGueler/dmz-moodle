@@ -16,6 +16,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public const string Password = "test-passwort-123";
     public const string CommunityCode = "4711";
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"dmz-moodle-test-{Guid.NewGuid():N}.db");
+    private readonly string _filesPath = Path.Combine(Path.GetTempPath(), $"dmz-moodle-files-{Guid.NewGuid():N}");
+
+    public string FilesPath => _filesPath;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -27,6 +30,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Auth:SeedDemoAccounts", "true");
         builder.UseSetting("Auth:DemoPassword", Password);
         builder.UseSetting("Auth:AuthRequestsPerMinute", "1000");
+        builder.UseSetting("Storage:LocalPath", _filesPath);
     }
 
     public async Task<HttpClient> LoginAsync(string username, string password = Password)
@@ -54,10 +58,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         return (client, token.User);
     }
 
-    public async Task<(HttpClient Client, UserDto User)> RegisterStudentAsync(string username)
+    public async Task<(HttpClient Client, UserDto User)> RegisterStudentAsync(string username, Guid? circleId = null)
     {
         var client = CreateClient();
-        var response = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest(username, "Neu " + username, Password, CommunityCode));
+        var response = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest(username, "Neu " + username, Password, CommunityCode, circleId));
         response.EnsureSuccessStatusCode();
         var token = (await response.Content.ReadFromJsonAsync<TokenDto>(Json.Options))!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
@@ -69,6 +73,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try { File.Delete(_dbPath); } catch (IOException) { }
+        try { if (Directory.Exists(_filesPath)) Directory.Delete(_filesPath, recursive: true); } catch (IOException) { }
     }
 }
 

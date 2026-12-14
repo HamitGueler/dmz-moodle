@@ -22,3 +22,33 @@ public enum CourseStatus
     Published = 1,
     Archived = 2,
 }
+
+/// <summary>
+/// Für wen ein Kurs gedacht ist (README, Abschnitt 5 „Kreise“): nur Eingeschriebene (Schlüssel oder
+/// Lehrkraft), die ganze Gemeinschaft, oder bestimmte Kreise.
+/// </summary>
+public enum CourseAudience
+{
+    Enrolled = 0,
+    Community = 1,
+    Circles = 2,
+}
+
+/// <summary>
+/// Zugehörigkeit eines Kontos zu seinem Kreis. Eine selbst gewählte Zugehörigkeit ist erst nach
+/// Bestätigung durch Lehrkraft oder Admin wirksam (Kreise trennen nach Geschlecht und Alter).
+/// </summary>
+public enum CircleStatus
+{
+    None = 0,
+    Pending = 1,
+    Confirmed = 2,
+}
+
+/// <summary>Art eines Lernmaterials in einem Abschnitt.</summary>
+public enum MaterialKind
+{
+    Text = 0,
+    Link = 1,
+    File = 2,
+}

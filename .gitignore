@@ -2,6 +2,7 @@
 backend/**/bin/
 backend/**/obj/
 backend/**/*.db
+backend/**/App_Data/
 backend/**/*.db-shm
 backend/**/*.db-wal
 backend/TestResults/

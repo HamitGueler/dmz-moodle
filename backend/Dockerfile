@@ -14,6 +14,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
 ENV ASPNETCORE_HTTP_PORTS=8080
+# Hochgeladene Dateien; in Azure als Volume einhängen, bis Blob Storage angebunden ist (README, Abschnitt 9).
+ENV Storage__LocalPath=/data/files
+RUN mkdir -p /data/files && chown $APP_UID /data/files
 EXPOSE 8080
 # Läuft ohne Root-Rechte (Benutzer aus dem offiziellen Image).
 USER $APP_UID

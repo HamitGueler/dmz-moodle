@@ -57,4 +57,30 @@ public class ValidationTests
     [InlineData("ab", false)]
     [InlineData("Tajwid für Anfänger", true)]
     public void Kurstitel(string title, bool valid) => Assert.Equal(valid, Validation.CourseTitleError(title) is null);
+
+    [Theory]
+    [InlineData("https://example.org/a", true)]
+    [InlineData("http://example.org", true)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("ftp://example.org", false)]
+    [InlineData("kein link", false)]
+    public void Links_nur_http_und_https(string url, bool valid) => Assert.Equal(valid, Validation.UrlError(url) is null);
+
+    [Theory]
+    [InlineData("skript.PDF", "application/pdf")]
+    [InlineData("vortrag.mp3", "audio/mpeg")]
+    [InlineData("seite.html", null)]
+    [InlineData("bild.svg", null)]
+    [InlineData("ohne-endung", null)]
+    public void Dateityp_nur_aus_erlaubter_Liste(string name, string? expected) => Assert.Equal(expected, Validation.ContentTypeFor(name));
+
+    [Theory]
+    [InlineData("../../etc/passwd", "passwd")]
+    [InlineData("C:\\Users\\x\\skript.pdf", "skript.pdf")]
+    [InlineData("a\"b.pdf", "ab.pdf")]
+    public void Dateinamen_ohne_Pfad(string input, string expected) => Assert.Equal(expected, Validation.SafeFileName(input));
+
+    [Fact]
+    public void Zu_grosse_Dateien_werden_abgelehnt() =>
+        Assert.NotNull(Validation.FileError("film.mp4", Validation.FileMaxBytes + 1));
 }

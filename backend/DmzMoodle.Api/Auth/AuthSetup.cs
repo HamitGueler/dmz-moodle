@@ -144,6 +144,15 @@ public static class AuthSetup
             await EnsureUser("admin", "Admin DMZ", UserRole.Admin, password, mustChange: false);
             await EnsureUser("lehrer", "Ustadh Yusuf", UserRole.Teacher, password, mustChange: false);
             await EnsureUser("schueler", "Amina Schüler", UserRole.Student, password, mustChange: false);
+
+            // Beispielkreise, damit Kreise und Kreiskurse lokal sofort ausprobiert werden können.
+            if (!await db.Circles.AnyAsync(ct))
+            {
+                string[] names = ["Brüderkreis", "Aktiver Brüderkreis 2 (20–30)", "Schwesternkreis"];
+                for (var i = 0; i < names.Length; i++)
+                    db.Circles.Add(new Circle { Name = names[i], Position = i, CreatedAt = time.GetUtcNow() });
+                await db.SaveChangesAsync(ct);
+            }
         }
     }
 }

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="DmzMoodle.Api/DmzMoodle.Api.csproj" />
+  <Project Path="DmzMoodle.Domain/DmzMoodle.Domain.csproj" />
+  <Project Path="DmzMoodle.Tests/DmzMoodle.Tests.csproj" />
+</Solution>

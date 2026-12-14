@@ -72,7 +72,7 @@ public static class CourseEndpoints
         public bool CanDelete => CourseAccess.CanDelete(User.Role, Membership, Course.Status);
     }
 
-    private static async Task<Access?> LoadAsync(AppDbContext db, Guid id, HttpContext http, CancellationToken ct)
+    private static async Task<Access?> LoadAsync(AppDbContext db, Guid id, HttpContext http, CancellationToken ct, bool requireView = true)
     {
         var user = CurrentUser.From(http.User);
         var course = await db.Courses.FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -80,8 +80,14 @@ public static class CourseEndpoints
         var membership = await db.CourseMembers.Where(m => m.CourseId == id && m.UserId == user.Id).Select(m => (CourseRole?)m.Role).FirstOrDefaultAsync(ct);
         var access = new Access(course, membership, user);
         // Wer den Kurs nicht sehen darf, erfährt auch nicht, dass es ihn gibt.
-        return access.CanView ? access : null;
+        // Ohne Sichtrecht nur für Mitglieder (eigenes Austreten), nie für Fremde.
+        return access.CanView || (!requireView && membership is not null) ? access : null;
     }
+
+    private const string LastTeacher = "Ein Kurs braucht mindestens eine Lehrkraft.";
+
+    private static async Task<bool> IsLastTeacherAsync(AppDbContext db, Guid courseId, CancellationToken ct) =>
+        await db.CourseMembers.CountAsync(m => m.CourseId == courseId && m.Role == CourseRole.Teacher, ct) == 1;
 
     private static void Touch(Course course, TimeProvider time)
     {
@@ -226,7 +232,7 @@ public static class CourseEndpoints
         if (!ETags.Matches(http, access.Course.Version)) return Problems.Conflict();
         db.Courses.Remove(access.Course);
         Audit.Add(db, time, access.User.Id, "course.deleted", "course", id, access.Course.Title);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         return Results.NoContent();
     }
 
@@ -243,7 +249,7 @@ public static class CourseEndpoints
         access.Course.EnrollmentKey = key;
         Touch(access.Course, time);
         Audit.Add(db, time, access.User.Id, "course.enrollment-key", "course", id);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         return Results.Ok(new EnrollmentKeyDto(key));
     }
 
@@ -254,7 +260,7 @@ public static class CourseEndpoints
         if (!access.CanManage) return Problems.Forbidden();
         access.Course.EnrollmentKey = null;
         Touch(access.Course, time);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         return Results.Ok(new EnrollmentKeyDto(null));
     }
 
@@ -301,9 +307,15 @@ public static class CourseEndpoints
             return Problems.BadRequest("Nur Konten mit der Rolle Lehrkraft können einen Kurs leiten.");
         var existing = await db.CourseMembers.FirstOrDefaultAsync(m => m.CourseId == id && m.UserId == user.Id, ct);
         if (existing is null)
+        {
             db.CourseMembers.Add(new CourseMember { CourseId = id, UserId = user.Id, Role = req.Role, JoinedAt = time.GetUtcNow() });
+        }
         else
+        {
+            if (existing.Role == CourseRole.Teacher && req.Role == CourseRole.Student && await IsLastTeacherAsync(db, id, ct))
+                return Problems.BadRequest(LastTeacher);
             existing.Role = req.Role;
+        }
         Audit.Add(db, time, access.User.Id, "course.member-added", "course", id, $"{user.Username} ({req.Role})");
         await db.SaveChangesAsync(ct);
         return Results.Ok(new MemberDto(user.Id, user.Username, user.DisplayName, req.Role, existing?.JoinedAt ?? time.GetUtcNow()));
@@ -311,17 +323,14 @@ public static class CourseEndpoints
 
     private static async Task<IResult> RemoveMember(Guid id, Guid userId, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
     {
-        var access = await LoadAsync(db, id, http, ct);
+        // Austreten geht auch, wenn der Kurs inzwischen wieder ein Entwurf ist und darum nicht mehr sichtbar.
+        var access = userId == CurrentUser.From(http.User).Id ? await LoadAsync(db, id, http, ct, requireView: false) : await LoadAsync(db, id, http, ct);
         if (access is null) return Problems.NotFound(CourseNotFound);
         var leavingSelf = userId == access.User.Id;
         if (!leavingSelf && !access.CanManage) return Problems.Forbidden();
         var member = await db.CourseMembers.FirstOrDefaultAsync(m => m.CourseId == id && m.UserId == userId, ct);
         if (member is null) return Problems.NotFound("Diese Person ist nicht im Kurs.");
-        if (member.Role == CourseRole.Teacher
-            && await db.CourseMembers.CountAsync(m => m.CourseId == id && m.Role == CourseRole.Teacher, ct) == 1)
-        {
-            return Problems.BadRequest("Ein Kurs braucht mindestens eine Lehrkraft.");
-        }
+        if (member.Role == CourseRole.Teacher && await IsLastTeacherAsync(db, id, ct)) return Problems.BadRequest(LastTeacher);
         db.CourseMembers.Remove(member);
         Audit.Add(db, time, access.User.Id, leavingSelf ? "course.left" : "course.member-removed", "course", id, userId.ToString());
         await db.SaveChangesAsync(ct);
@@ -340,7 +349,7 @@ public static class CourseEndpoints
         var section = new Section { CourseId = id, Title = req.Title!.Trim(), Summary = req.Summary?.Trim() ?? string.Empty, Visible = req.Visible ?? true, Position = next + 1 };
         db.Sections.Add(section);
         Touch(access.Course, time);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         return Results.Created($"/api/v1/courses/{id}/sections/{section.Id}", SectionDto.From(section));
     }
 
@@ -375,7 +384,7 @@ public static class CourseEndpoints
         db.Sections.Remove(section);
         Touch(access.Course, time);
         Audit.Add(db, time, access.User.Id, "section.deleted", "section", sectionId, section.Title);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         return Results.NoContent();
     }
 
@@ -398,7 +407,7 @@ public static class CourseEndpoints
             }
         }
         Touch(access.Course, time);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         return Results.Ok(sections.OrderBy(s => s.Position).Select(SectionDto.From).ToList());
     }
 

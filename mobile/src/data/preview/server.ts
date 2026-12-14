@@ -188,10 +188,12 @@ route('PUT', '/me/password', signedIn(({ body }, _p, u) => {
 }));
 
 /** Kurs laden, nur wenn sichtbar (sonst 404 wie im Backend). */
-const withCourse = (handler: (ctx: Ctx, c: StoredCourse, u: StoredUser, params: string[]) => Response) =>
+const withCourse = (handler: (ctx: Ctx, c: StoredCourse, u: StoredUser, params: string[]) => Response, allowMemberWithoutView = false) =>
   signedIn((ctx, params, u) => {
     const c = db().courses.find((x) => x.id === params[0]);
-    if (!c || !rules.canView(u.role, membership(c.id, u.id), c.status)) return problem(404, 'Kurs nicht gefunden.');
+    const mine = c ? membership(c.id, u.id) : null;
+    // Austreten geht auch aus Kursen, die wieder Entwurf sind (wie im Backend).
+    if (!c || !(rules.canView(u.role, mine, c.status) || (allowMemberWithoutView && mine !== null && params[1] === u.id))) return problem(404, 'Kurs nicht gefunden.');
     return handler(ctx, c, u, params);
   });
 const requireEdit = (c: StoredCourse, u: StoredUser) => rules.canEditContent(u.role, membership(c.id, u.id), c.status);
@@ -295,6 +297,8 @@ route('POST', '/courses/:id/members', withCourse(({ body }, c, u) => {
   const role = body.role as CourseRole;
   if (role === 'Teacher' && target.role === 'Student') return problem(400, 'Nur Konten mit der Rolle Lehrkraft können einen Kurs leiten.');
   const existing = db().members.find((m) => m.courseId === c.id && m.userId === target.id);
+  const lastTeacher = existing?.role === 'Teacher' && role === 'Student' && db().members.filter((x) => x.courseId === c.id && x.role === 'Teacher').length === 1;
+  if (lastTeacher) return problem(400, 'Ein Kurs braucht mindestens eine Lehrkraft.');
   if (existing) existing.role = role;
   else db().members.push({ courseId: c.id, userId: target.id, role, joinedAt: now() });
   save();
@@ -309,7 +313,7 @@ route('DELETE', '/courses/:id/members/:id', withCourse((_ctx, c, u, params) => {
   db().members = db().members.filter((x) => x !== m);
   save();
   return json(204);
-}));
+}, true));
 route('POST', '/courses/:id/sections', withCourse(({ body }, c, u) => {
   if (!requireEdit(c, u)) return problem(403, 'Dafür fehlt dir die Berechtigung.');
   const error = sectionTitleError(String(body.title ?? ''));
@@ -382,8 +386,21 @@ route('PATCH', '/admin/users/:id', adminOnly(({ body }, params, me) => {
   const u = db().users.find((x) => x.id === params[0]);
   if (!u) return problem(404, 'Konto nicht gefunden.');
   if (u.id === me.id && ((body.role && body.role !== 'Admin') || body.disabled === true)) return problem(400, 'Du kannst dir die Admin-Rolle nicht selbst entziehen oder dich selbst sperren.');
+  // Wie im Backend: erst prüfen, dann ändern; kein Kurs darf ohne Lehrkraft bleiben.
+  if (body.role !== undefined && !['Admin', 'Teacher', 'Student'].includes(String(body.role))) return problem(400, 'Unbekannte Rolle.');
+  if (body.displayName !== undefined) {
+    const error = displayNameError(String(body.displayName ?? ''));
+    if (error) return problem(400, error);
+  }
+  if (body.role === 'Student' && u.role !== 'Student') {
+    const teaching = db().members.filter((m) => m.userId === u.id && m.role === 'Teacher');
+    const orphaned = teaching.filter((t) => db().members.filter((m) => m.courseId === t.courseId && m.role === 'Teacher').length === 1).length;
+    if (orphaned > 0) return problem(400, `${orphaned} Kurs(e) hätten dann keine Lehrkraft mehr. Bitte dort zuerst eine andere Lehrkraft eintragen.`);
+    teaching.forEach((m) => (m.role = 'Student'));
+  }
   if (body.role) u.role = body.role as UserRole;
   if (typeof body.disabled === 'boolean') u.disabled = body.disabled;
+  if (body.displayName !== undefined) u.displayName = String(body.displayName).trim();
   save();
   return json(200, publicUser(u));
 }));

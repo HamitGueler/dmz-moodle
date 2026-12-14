@@ -78,7 +78,8 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
   ab 900 px Seitenleiste links. Erneutes Tippen auf einen aktiven Bereich führt zu dessen Start.
 - **Layout:** Inhalte höchstens 1120 px breit; Kurskarten im Raster (1 bis 3 Spalten).
 - **Zustände:** jede Ansicht hat Lade- (Skelett), Leer- (mit nächster Aktion) und Fehlerzustand
-  (mit „Erneut versuchen“). Keine stillen Fehler; Erfolg und Fehler als kurze Meldung.
+  (mit „Erneut versuchen“). Ist der Server beim Start nicht erreichbar (z. B. Kaltstart in Azure), bleibt
+  die Anmeldung erhalten und die App zeigt „Server nicht erreichbar“ mit „Erneut versuchen“. Keine stillen Fehler; Erfolg und Fehler als kurze Meldung.
 - **Gefährliche Aktionen** (Löschen, Archivieren, Abmelden, Austragen) immer mit Bestätigung, die
   sagt, was passiert.
 - **Formulare:** Prüfung sofort beim Absenden mit deutscher Meldung am Feld; Auswahlfelder immer
@@ -106,7 +107,8 @@ Wer einen Kurs anlegt, ist dort Lehrkraft. Schüler·innen können keine Kursrol
 - Eigene Konten mit Benutzername und Passwort, **ohne E-Mail** (Minderjährige, Datensparsamkeit).
 - Registrierung nur mit dem vierstelligen **Gemeinschaftscode**, den der Admin festlegt; neue Konten
   sind Schüler·innen. Lehrkräfte werden vom Admin hochgestuft oder angelegt.
-- Vom Admin vergebene Startpasswörter müssen beim ersten Anmelden geändert werden.
+- Vom Admin vergebene Startpasswörter müssen beim ersten Anmelden geändert werden. Der Server lässt bis
+  dahin nur „eigenes Konto lesen“ und „Passwort ändern“ zu (403 für alles andere).
 - Passwort vergessen: Admin setzt ein neues Startpasswort; alte Sitzungen werden ungültig.
 
 ## 5. Datenmodell und Geschäftsregeln
@@ -134,6 +136,9 @@ im verbundenen Modus entscheidet nur das Backend):
   veröffentlichte Kurse.
 - **Teilnehmendenliste:** Verwaltende sehen alle; Teilnehmende sehen nur die Kursleitung
   (Datenschutz unter Minderjährigen).
+- **Mindestens eine Lehrkraft:** die letzte Lehrkraft eines Kurses kann weder entfernt noch zur
+  Teilnehmenden herabgestuft werden, auch nicht über einen Rollenwechsel in der Verwaltung.
+- **Austreten** geht immer, auch wenn der Kurs inzwischen wieder ein Entwurf ist.
 - **Abschnitte:** unsichtbare Abschnitte sehen nur Verwaltende.
 - **Grenzen:** Benutzername 3–32, Passwort 10–128, Anzeigename ≤ 80, Kurstitel 3–120,
   Beschreibung ≤ 4000, Abschnittstitel ≤ 120, Zusammenfassung ≤ 2000 Zeichen.

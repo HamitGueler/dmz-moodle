@@ -212,4 +212,33 @@ public class CourseApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var search = await teacher.GetFromJsonAsync<PagedResult<CourseSummaryDto>>("/api/v1/courses?search=admin%20sichtbar", Json.Options);
         Assert.Single(search!.Items);
     }
+
+    [Fact]
+    public async Task Einzige_Lehrkraft_kann_nicht_zur_Teilnehmerin_werden()
+    {
+        var (teacher, me) = await factory.CreateTeacherAsync("allein.im.kurs");
+        var course = await CreateCourseAsync(teacher, "Fiqh kompakt");
+        var response = await teacher.PostAsJsonAsync($"/api/v1/courses/{course.Id}/members", new AddMemberRequest(me.Username, CourseRole.Student), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("mindestens eine Lehrkraft", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Austreten_geht_auch_wenn_der_Kurs_wieder_Entwurf_ist()
+    {
+        var teacher = await factory.LoginAsync("lehrer");
+        var course = await CreateCourseAsync(teacher, "Akhlaq für Jugendliche");
+        await SetStatusAsync(teacher, course.Id, CourseStatus.Published);
+        var key = await NewKeyAsync(teacher, course.Id);
+        var (student, user) = await factory.RegisterStudentAsync("tritt.aus");
+        (await student.PostAsJsonAsync("/api/v1/enrollments", new EnrollRequest(key))).EnsureSuccessStatusCode();
+
+        await SetStatusAsync(teacher, course.Id, CourseStatus.Draft);
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync($"/api/v1/courses/{course.Id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await student.DeleteAsync($"/api/v1/courses/{course.Id}/members/{user.Id}")).StatusCode);
+        // Fremde erfahren weiterhin nicht, dass es den Kurs gibt.
+        var (stranger, strangerUser) = await factory.RegisterStudentAsync("fremd.hier");
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync($"/api/v1/courses/{course.Id}/members/{strangerUser.Id}")).StatusCode);
+    }
 }

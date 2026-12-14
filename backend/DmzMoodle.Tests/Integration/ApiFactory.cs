@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using DmzMoodle.Api.Endpoints;
+using DmzMoodle.Domain;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -36,6 +37,21 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         var token = (await response.Content.ReadFromJsonAsync<TokenDto>(Json.Options))!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         return client;
+    }
+
+    /// <summary>Lehrkraft über die Verwaltung anlegen und das Startpasswort ändern, wie beim ersten Anmelden.</summary>
+    public async Task<(HttpClient Client, UserDto User)> CreateTeacherAsync(string username)
+    {
+        var admin = await LoginAsync("admin");
+        var created = await admin.PostAsJsonAsync("/api/v1/admin/users", new CreateUserRequest(username, "Lehrkraft " + username, UserRole.Teacher), Json.Options);
+        created.EnsureSuccessStatusCode();
+        var start = (await created.Content.ReadFromJsonAsync<CreatedUserDto>(Json.Options))!;
+        var client = await LoginAsync(username, start.TemporaryPassword);
+        var changed = await client.PutAsJsonAsync("/api/v1/me/password", new ChangePasswordRequest(start.TemporaryPassword, Password));
+        changed.EnsureSuccessStatusCode();
+        var token = (await changed.Content.ReadFromJsonAsync<TokenDto>(Json.Options))!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        return (client, token.User);
     }
 
     public async Task<(HttpClient Client, UserDto User)> RegisterStudentAsync(string username)

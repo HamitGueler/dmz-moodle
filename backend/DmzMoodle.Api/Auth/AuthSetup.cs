@@ -62,6 +62,10 @@ public static class AuthSetup
                         {
                             ctx.Fail("Sitzung ungültig");
                         }
+                        else if (user.MustChangePassword)
+                        {
+                            ctx.HttpContext.Items[MustChangePasswordItem] = true;
+                        }
                     },
                 };
             });
@@ -86,6 +90,27 @@ public static class AuthSetup
     }
 
     /// <summary>Legt Gemeinschaftscode, erstes Admin-Konto und (nur Development) Testkonten an, falls noch nicht vorhanden.</summary>
+    private const string MustChangePasswordItem = "dmz.must-change-password";
+
+    /// <summary>
+    /// Mit einem vom Admin vergebenen Startpasswort geht nur: eigenes Konto lesen und Passwort ändern
+    /// (README, Abschnitt 4). Durchgesetzt hier im Server, nicht nur in der App.
+    /// </summary>
+    public static IApplicationBuilder UseStartPasswordGate(this IApplicationBuilder app) => app.Use(async (ctx, next) =>
+    {
+        var path = ctx.Request.Path;
+        var allowed = (HttpMethods.IsGet(ctx.Request.Method) && path.Equals("/api/v1/me", StringComparison.OrdinalIgnoreCase))
+            || (HttpMethods.IsPut(ctx.Request.Method) && path.Equals("/api/v1/me/password", StringComparison.OrdinalIgnoreCase));
+        if (ctx.Items.ContainsKey(MustChangePasswordItem) && !allowed)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            ctx.Response.ContentType = "application/problem+json";
+            await ctx.Response.WriteAsJsonAsync(new { status = 403, title = "Forbidden", detail = "Bitte ändere zuerst dein Startpasswort." }, ctx.RequestAborted);
+            return;
+        }
+        await next(ctx);
+    });
+
     public static async Task SeedAsync(IServiceProvider services, bool isDevelopment, CancellationToken ct = default)
     {
         using var scope = services.CreateScope();

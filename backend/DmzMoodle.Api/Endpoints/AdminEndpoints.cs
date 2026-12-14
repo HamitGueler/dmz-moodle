@@ -58,21 +58,28 @@ public static class AdminEndpoints
             if (user is null) return Problems.NotFound("Konto nicht gefunden.");
             if (id == current.Id && ((req.Role is { } r && r != UserRole.Admin) || req.Disabled == true))
                 return Problems.BadRequest("Du kannst dir die Admin-Rolle nicht selbst entziehen oder dich selbst sperren.");
-            if (req.Role is { } role)
+            // Erst alles prüfen, dann ändern: eine abgelehnte Anfrage hinterlässt keine halben Änderungen.
+            if (req.Role is { } requested && !Enum.IsDefined(requested)) return Problems.BadRequest("Unbekannte Rolle.");
+            if (req.DisplayName is not null && Validation.DisplayNameError(req.DisplayName) is { } nameError) return Problems.BadRequest(nameError);
+            if (req.Role is { } role && role != user.Role)
             {
-                if (!Enum.IsDefined(role)) return Problems.BadRequest("Unbekannte Rolle.");
-                if (role != user.Role)
+                List<CourseMember> teaching = [];
+                // Wer keine Lehrkraft mehr ist, verliert die Lehrrolle in Kursen. Kein Kurs darf dadurch ohne Lehrkraft bleiben.
+                if (role == UserRole.Student)
                 {
-                    Audit.Add(db, time, current.Id, "user.role-changed", "user", user.Id, $"{user.Role} → {role}");
-                    user.Role = role;
-                    user.SecurityStamp = Guid.NewGuid().ToString("N");
-                    // Wer keine Lehrkraft mehr ist, verliert die Lehrrolle in Kursen.
-                    if (role == UserRole.Student)
-                    {
-                        await db.CourseMembers.Where(m => m.UserId == id && m.Role == CourseRole.Teacher)
-                            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Role, CourseRole.Student), ct);
-                    }
+                    teaching = await db.CourseMembers.Where(m => m.UserId == id && m.Role == CourseRole.Teacher).ToListAsync(ct);
+                    var courseIds = teaching.Select(m => m.CourseId).ToList();
+                    var orphaned = await db.CourseMembers
+                        .Where(m => courseIds.Contains(m.CourseId) && m.Role == CourseRole.Teacher)
+                        .GroupBy(m => m.CourseId)
+                        .CountAsync(g => g.Count() == 1, ct);
+                    if (orphaned > 0)
+                        return Problems.BadRequest($"{orphaned} Kurs(e) hätten dann keine Lehrkraft mehr. Bitte dort zuerst eine andere Lehrkraft eintragen.");
                 }
+                Audit.Add(db, time, current.Id, "user.role-changed", "user", user.Id, $"{user.Role} → {role}");
+                user.Role = role;
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+                foreach (var m in teaching) m.Role = CourseRole.Student;
             }
             if (req.Disabled is { } disabled && disabled != user.Disabled)
             {
@@ -80,11 +87,7 @@ public static class AdminEndpoints
                 user.SecurityStamp = Guid.NewGuid().ToString("N");
                 Audit.Add(db, time, current.Id, disabled ? "user.disabled" : "user.enabled", "user", user.Id);
             }
-            if (req.DisplayName is not null)
-            {
-                if (Validation.DisplayNameError(req.DisplayName) is { } error) return Problems.BadRequest(error);
-                user.DisplayName = req.DisplayName.Trim();
-            }
+            if (req.DisplayName is not null) user.DisplayName = req.DisplayName.Trim();
             await db.SaveChangesAsync(ct);
             return Results.Ok(UserDto.From(user));
         });

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiClient, createApi } from '../data/api';
+import { ApiClient, ApiError, createApi } from '../data/api';
 import { deleteSecret, getSecret, setSecret } from '../data/secureStorage';
 import type { Token, User } from '../data/types';
 
@@ -23,7 +23,9 @@ class TokenStore {
 type SessionState =
   | { status: 'loading' }
   | { status: 'signedOut'; reason?: string }
-  | { status: 'signedIn'; user: User };
+  | { status: 'signedIn'; user: User }
+  /** Token vorhanden, aber Server nicht erreichbar (z. B. Kaltstart): nicht abmelden, erneut versuchen lassen. */
+  | { status: 'unreachable'; error: unknown };
 
 type SessionValue = {
   state: SessionState;
@@ -34,6 +36,8 @@ type SessionValue = {
   applyToken: (token: Token) => Promise<void>;
   setUser: (user: User) => void;
   logout: () => Promise<void>;
+  /** Nach „Server nicht erreichbar“: Sitzung erneut prüfen. */
+  retry: () => void;
 };
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -64,6 +68,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setState({ status: 'signedIn', user: t.user });
   }, [tokens]);
 
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -76,15 +82,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const user = await api.me();
         if (active) setState({ status: 'signedIn', user });
-      } catch {
-        // Ungültig oder Server nicht erreichbar: neu anmelden (Token bleibt bei Netzfehlern nicht hängen).
-        if (active) await signOut();
+      } catch (error) {
+        if (!active) return;
+        // Nur ein abgelehntes Token führt zur Anmeldung; Netz- und Serverfehler zeigen „Erneut versuchen“.
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) await signOut();
+        else setState({ status: 'unreachable', error });
       }
     })();
     return () => {
       active = false;
     };
-  }, [api, signOut, tokens]);
+  }, [api, signOut, tokens, attempt]);
 
   const value = useMemo<SessionValue>(
     () => ({
@@ -95,6 +103,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       applyToken,
       setUser: (user) => setState({ status: 'signedIn', user }),
       logout: () => signOut(),
+      retry: () => {
+        setState({ status: 'loading' });
+        setAttempt((n) => n + 1);
+      },
     }),
     [state, api, applyToken, signOut],
   );

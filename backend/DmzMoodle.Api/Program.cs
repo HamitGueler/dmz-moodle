@@ -35,6 +35,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseCors();
 app.UseAuthentication();
+app.UseStartPasswordGate();
 app.UseAuthorization();
 app.UseRateLimiter();
 

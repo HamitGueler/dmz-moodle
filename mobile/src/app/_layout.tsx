@@ -10,6 +10,8 @@ import { SessionProvider, useSession } from '../auth/session';
 import { AppearanceProvider } from '../data/appearance';
 import { ApiError } from '../data/api';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { ErrorState } from '../components/states';
+import { Screen } from '../components/Layout';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -24,11 +26,18 @@ const queryClient = new QueryClient({
 });
 
 function RootNavigator() {
-  const { state } = useSession();
+  const { state, retry } = useSession();
   useEffect(() => {
     if (state.status !== 'loading') SplashScreen.hideAsync().catch(() => undefined);
   }, [state.status]);
   if (state.status === 'loading') return null;
+  if (state.status === 'unreachable') {
+    return (
+      <Screen title="DMZ Moodle" hasTabBar={false}>
+        <ErrorState title="Server nicht erreichbar" error={state.error} onRetry={retry} />
+      </Screen>
+    );
+  }
   const signedIn = state.status === 'signedIn';
   return (
     <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>

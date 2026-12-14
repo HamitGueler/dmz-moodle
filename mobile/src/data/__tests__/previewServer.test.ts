@@ -106,4 +106,28 @@ describe('Vorschau-Server', () => {
     const t = members.find((m) => m.role === 'Teacher')!;
     await expect(teacher.removeMember(c.id, t.userId)).rejects.toMatchObject({ status: 400 });
   });
+
+  it('kein Kurs bleibt ohne Lehrkraft: weder durch Herabstufen im Kurs noch in der Verwaltung', async () => {
+    const teacher = await as('lehrer');
+    const course = await teacher.createCourse({ title: 'Nur eine Lehrkraft', description: '' });
+    await expect(teacher.addMember(course.id, 'lehrer', 'Student')).rejects.toMatchObject({ status: 400, message: 'Ein Kurs braucht mindestens eine Lehrkraft.' });
+
+    const admin = await as('admin');
+    const lehrer = (await admin.users({ search: 'lehrer' })).items.find((u) => u.username === 'lehrer')!;
+    await expect(admin.updateUser(lehrer.id, { role: 'Student' })).rejects.toMatchObject({ status: 400 });
+    await expect(admin.updateUser(lehrer.id, { displayName: ' ' })).rejects.toMatchObject({ status: 400 });
+    expect((await admin.users({ search: 'lehrer' })).items.find((u) => u.username === 'lehrer')!.role).toBe('Teacher');
+  });
+
+  it('Schüler·in kann austreten, auch wenn der Kurs wieder Entwurf ist', async () => {
+    const teacher = await as('lehrer');
+    const student = await as('schueler');
+    const me = (await student.me()).id;
+    await student.enroll('S1RA7MKA');
+    const course = (await student.courses()).items.find((c) => c.title.startsWith('Sira'))!;
+    const fresh = await teacher.course(course.id);
+    await teacher.setCourseStatus(course.id, 'Draft', fresh.version);
+    await expect(student.course(course.id)).rejects.toMatchObject({ status: 404 });
+    await expect(student.removeMember(course.id, me)).resolves.toBeUndefined();
+  });
 });

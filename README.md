@@ -217,7 +217,7 @@ Ziel: so wenig Kosten wie möglich, gleiche Subscription wie DMZ Finanzen, aber 
 | API | Azure Container Apps (Consumption, skaliert auf 0) | monatliches Freikontingent je Subscription |
 | Datenbank | Azure SQL Database, kostenloses Angebot (Serverless, pausiert automatisch) | relationale Daten (Kurse, Noten), Freikontingent |
 | Dateien | Azure Blob Storage (Hot/Cool) | Material und Abgaben; Cent-Beträge bei kleinen Mengen |
-| Web-App | GitHub Pages oder Azure Static Web Apps (Free) | statischer Export der App |
+| Web-App | Azure Static Web Apps (Free) für den Betrieb; bis dahin privates Claude-Artifact | statischer Export der App, nicht öffentlich |
 
 Die genauen Freigrenzen stehen bei Microsoft ([SQL-Freiangebot](https://learn.microsoft.com/azure/azure-sql/database/free-offer),
 [Container-Apps-Preise](https://azure.microsoft.com/pricing/details/container-apps/)) und werden vor dem
@@ -283,16 +283,24 @@ aus (`git init --object-format=sha256`), nicht mit `actions/checkout`.
 | --- | --- | --- |
 | **Validate** (`ci.yml`) | jeder PR, `main` | App: Lint, Typprüfung, Unit-Tests mit Coverage, Ablauftests. Backend: Format, Tests mit Coverage, Migrationen vollständig, Schwachstellen. E2E: Web-Build gegen echtes Backend in Chromium (Desktop und Handy). Pflicht-Check `validate`. |
 | **Android APK** (`android.yml`) | `main`, manuell, PRs mit Build-Dateien | Vorschau-APK als Artefakt `dmz-moodle-vorschau-apk`; manuell mit `api_url` eine Server-APK |
-| **Web-Ansicht** (`web.yml`) | `main`, PRs mit App-Änderungen, manuell | Web-Export als Artefakt `dmz-moodle-web`; auf GitHub Pages, sobald Pages mit Quelle „GitHub Actions“ eingeschaltet ist (erkennt der Workflow selbst) |
+| **Web-Ansicht** (`web.yml`) | `main`, PRs mit App-Änderungen, manuell | Web-Export (Vorschau) als Artefakt `dmz-moodle-web`, vorbereitet für ein privates Claude-Artifact |
 | Dependabot | wöchentlich | npm, NuGet, Actions; Expo/React Native nur per SDK-Upgrade |
 
 **APK holen:** Actions → „Android APK“ → letzter Lauf → Artefakt `dmz-moodle-vorschau-apk` laden,
 entpacken, `app-release.apk` auf dem Android-Handy öffnen (Installation aus unbekannten Quellen erlauben).
 
-**Web-Ansicht:** unter `https://hamitgueler.github.io/dmz-moodle/`, sobald in den Repository-Einstellungen
-unter Pages die Quelle „GitHub Actions“ gewählt ist (privates Repository: Pages braucht GitHub Pro oder
-einen Team-Plan). Jeder Lauf auf `main` veröffentlicht dann neu. Ohne Pages: Artefakt `dmz-moodle-web`
-laden; es ist für den Unterpfad `/dmz-moodle` gebaut.
+**Web-Ansicht:** als privates Claude-Artifact (nur für den Eigentümer sichtbar, teilbar über claude.ai),
+nicht auf GitHub Pages, weil Pages bei einem privaten Repository einen bezahlten Plan braucht und die Seite
+trotzdem öffentlich wäre. Erzeugen:
+
+```bash
+cd mobile
+npx expo export --platform web --output-dir dist-artifact --clear
+node scripts/web-artifact.mjs dist-artifact   # relative Pfade, Ordner expo/ statt _expo/, Start unter „/“
+```
+
+Danach `index.html`, `favicon.ico` und die Dateien unter `expo/` als Artifact veröffentlichen. Dasselbe
+Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-moodle-web`.
 
 ## 12. Engineering Guidelines und Tests
 

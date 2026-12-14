@@ -1,8 +1,7 @@
 name: Web-Ansicht
-# Baut die Web-Version (README, Abschnitt 11). Ohne Server-Adresse läuft sie mit dem eingebauten
-# Vorschau-Server. Immer als Artefakt dmz-moodle-web; auf GitHub Pages, sobald Pages in den
-# Repository-Einstellungen mit der Quelle „GitHub Actions“ eingeschaltet ist (privates Repository:
-# Pages braucht einen passenden GitHub-Plan). Der Workflow erkennt das selbst.
+# Baut die Web-Version (README, Abschnitt 11 „Web-Ansicht“) ohne Server-Adresse, also mit dem
+# eingebauten Vorschau-Server, und bereitet sie für ein privates Claude-Artifact vor.
+# Ergebnis: Actions-Artefakt dmz-moodle-web. Kein GitHub Pages (wäre öffentlich).
 on:
   workflow_dispatch:
   push:
@@ -11,13 +10,11 @@ on:
       - 'mobile/**'
       - '.github/workflows/web.yml'
   pull_request:
-    # Nur Build und Artefakt, keine Veröffentlichung aus Pull Requests.
     paths:
       - 'mobile/**'
       - '.github/workflows/web.yml'
 permissions:
   contents: read
-  pages: read
 concurrency:
   group: web-${{ github.ref }}
   cancel-in-progress: true
@@ -25,8 +22,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      pages: ${{ steps.pages.outputs.enabled }}
     defaults:
       run:
         working-directory: mobile
@@ -55,47 +50,13 @@ jobs:
           key: node-modules-${{ runner.os }}-node22-${{ hashFiles('mobile/package-lock.json') }}
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
-      - name: Web-Export für den Unterpfad /${{ github.event.repository.name }}
-        env:
-          EXPO_BASE_URL: /${{ github.event.repository.name }}
+      - name: Web-Export (Vorschau) für ein Claude-Artifact
         run: |
           unset EXPO_PUBLIC_API_URL
           npx expo export --platform web --output-dir dist-web
-          sed -i 's#<html lang="en">#<html lang="de">#' dist-web/index.html
-          # Direkt aufgerufene Unterseiten (z. B. /kurse) liefert Pages als 404.html aus.
-          cp dist-web/index.html dist-web/404.html
-          touch dist-web/.nojekyll
+          node scripts/web-artifact.mjs dist-web
       - uses: actions/upload-artifact@v4
         with:
           name: dmz-moodle-web
           path: mobile/dist-web
-          include-hidden-files: true
           if-no-files-found: error
-      - name: Ist GitHub Pages eingeschaltet?
-        id: pages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ] && gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null | grep -qx workflow; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "GitHub Pages ist aus (oder Quelle nicht „GitHub Actions“): nur Artefakt." >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - if: steps.pages.outputs.enabled == 'true'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: mobile/dist-web
-  deploy:
-    needs: build
-    if: needs.build.outputs.pages == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

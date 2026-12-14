@@ -1,8 +1,8 @@
 name: Web-Ansicht
 # Baut die Web-Version (README, Abschnitt 11). Ohne Server-Adresse läuft sie mit dem eingebauten
-# Vorschau-Server. Immer als Artefakt dmz-moodle-web; auf GitHub Pages nur, wenn die
-# Repository-Variable PAGES_ENABLED auf "true" steht (privates Repository: Pages braucht einen
-# passenden GitHub-Plan).
+# Vorschau-Server. Immer als Artefakt dmz-moodle-web; auf GitHub Pages, sobald Pages in den
+# Repository-Einstellungen mit der Quelle „GitHub Actions“ eingeschaltet ist (privates Repository:
+# Pages braucht einen passenden GitHub-Plan). Der Workflow erkennt das selbst.
 on:
   workflow_dispatch:
   push:
@@ -17,6 +17,7 @@ on:
       - '.github/workflows/web.yml'
 permissions:
   contents: read
+  pages: read
 concurrency:
   group: web-${{ github.ref }}
   cancel-in-progress: true
@@ -24,6 +25,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      pages: ${{ steps.pages.outputs.enabled }}
     defaults:
       run:
         working-directory: mobile
@@ -68,13 +71,24 @@ jobs:
           path: mobile/dist-web
           include-hidden-files: true
           if-no-files-found: error
-      - if: vars.PAGES_ENABLED == 'true' && github.event_name != 'pull_request'
+      - name: Ist GitHub Pages eingeschaltet?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] && gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null | grep -qx workflow; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "GitHub Pages ist aus (oder Quelle nicht „GitHub Actions“): nur Artefakt." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.pages.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: mobile/dist-web
   deploy:
     needs: build
-    if: vars.PAGES_ENABLED == 'true' && github.event_name != 'pull_request'
+    if: needs.build.outputs.pages == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write

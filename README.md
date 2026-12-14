@@ -283,16 +283,16 @@ aus (`git init --object-format=sha256`), nicht mit `actions/checkout`.
 | --- | --- | --- |
 | **Validate** (`ci.yml`) | jeder PR, `main` | App: Lint, Typprüfung, Unit-Tests mit Coverage, Ablauftests. Backend: Format, Tests mit Coverage, Migrationen vollständig, Schwachstellen. E2E: Web-Build gegen echtes Backend in Chromium (Desktop und Handy). Pflicht-Check `validate`. |
 | **Android APK** (`android.yml`) | `main`, manuell, PRs mit Build-Dateien | Vorschau-APK als Artefakt `dmz-moodle-vorschau-apk`; manuell mit `api_url` eine Server-APK |
-| **Web-Ansicht** (`web.yml`) | `main`, PRs mit App-Änderungen, manuell | Web-Export als Artefakt `dmz-moodle-web`; auf GitHub Pages, wenn die Repository-Variable `PAGES_ENABLED=true` gesetzt ist |
+| **Web-Ansicht** (`web.yml`) | `main`, PRs mit App-Änderungen, manuell | Web-Export als Artefakt `dmz-moodle-web`; auf GitHub Pages, sobald Pages mit Quelle „GitHub Actions“ eingeschaltet ist (erkennt der Workflow selbst) |
 | Dependabot | wöchentlich | npm, NuGet, Actions; Expo/React Native nur per SDK-Upgrade |
 
 **APK holen:** Actions → „Android APK“ → letzter Lauf → Artefakt `dmz-moodle-vorschau-apk` laden,
 entpacken, `app-release.apk` auf dem Android-Handy öffnen (Installation aus unbekannten Quellen erlauben).
 
-**Web-Ansicht:** mit Pages unter `https://<konto>.github.io/dmz-moodle/` (privates Repository: Pages
-braucht einen passenden GitHub-Plan; Einstellungen → Pages → Quelle „GitHub Actions“, dann Variable
-`PAGES_ENABLED` auf `true`). Ohne Pages: Artefakt `dmz-moodle-web` laden; es ist für den Unterpfad
-`/dmz-moodle` gebaut.
+**Web-Ansicht:** unter `https://hamitgueler.github.io/dmz-moodle/`, sobald in den Repository-Einstellungen
+unter Pages die Quelle „GitHub Actions“ gewählt ist (privates Repository: Pages braucht GitHub Pro oder
+einen Team-Plan). Jeder Lauf auf `main` veröffentlicht dann neu. Ohne Pages: Artefakt `dmz-moodle-web`
+laden; es ist für den Unterpfad `/dmz-moodle` gebaut.
 
 ## 12. Engineering Guidelines und Tests
 

@@ -1,7 +1,9 @@
 import { API_URL, isPreview } from './config';
 import { previewFetch } from './preview/server';
 import type {
+  AnswerInput,
   Circle,
+  ClientErrorEntry,
   CircleMember,
   CircleOverview,
   CopyCourseInput,
@@ -15,12 +17,16 @@ import type {
   MaterialInput,
   Member,
   Paged,
+  QuizDetail,
+  QuizInput,
   Section,
   SectionInput,
+  Submission,
   Token,
   UploadFile,
   User,
   UserRole,
+  UserSuggestion,
 } from './types';
 
 /**
@@ -203,25 +209,25 @@ export class ApiClient {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v));
     const qs = q.toString();
-    return this.request<Paged<CourseSummary>>('GET', '/courses' + (qs ? '?' + qs : ''));
+    return this.request<Paged<CourseSummary>>('GET', '/courses' + (qs ? '?' + qs : '')).then((p) => ({ ...p, items: p.items.map((c) => this.withRoot(c)) }));
   }
   course(id: string) {
-    return this.request<CourseDetail>('GET', `/courses/${id}`);
+    return this.request<CourseDetail>('GET', `/courses/${id}`).then((c) => this.withRoot(c));
   }
   createCourse(input: CourseInput) {
-    return this.request<CourseDetail>('POST', '/courses', input);
+    return this.request<CourseDetail>('POST', '/courses', input).then((c) => this.withRoot(c));
   }
   updateCourse(id: string, input: CourseInput, version: string) {
-    return this.request<CourseDetail>('PUT', `/courses/${id}`, input, { ifMatch: version });
+    return this.request<CourseDetail>('PUT', `/courses/${id}`, input, { ifMatch: version }).then((c) => this.withRoot(c));
   }
   setCourseStatus(id: string, status: CourseStatus, version: string) {
-    return this.request<CourseDetail>('POST', `/courses/${id}/status`, { status }, { ifMatch: version });
+    return this.request<CourseDetail>('POST', `/courses/${id}/status`, { status }, { ifMatch: version }).then((c) => this.withRoot(c));
   }
   deleteCourse(id: string, version: string) {
     return this.request<void>('DELETE', `/courses/${id}`, undefined, { ifMatch: version });
   }
   copyCourse(id: string, input: CopyCourseInput) {
-    return this.request<CourseDetail>('POST', `/courses/${id}/copy`, input);
+    return this.request<CourseDetail>('POST', `/courses/${id}/copy`, input).then((c) => this.withRoot(c));
   }
   newEnrollmentKey(id: string) {
     return this.request<{ enrollmentKey: string }>('POST', `/courses/${id}/enrollment-key`);
@@ -279,6 +285,61 @@ export class ApiClient {
   async fileLink(id: string, sectionId: string, materialId: string): Promise<FileLink> {
     const link = await this.request<FileLink>('GET', `/courses/${id}/sections/${sectionId}/materials/${materialId}/link`);
     return { ...link, url: link.url.startsWith('/') ? this.root + link.url : link.url };
+  }
+
+  // ---------- Kursbanner ----------
+  private withRoot<T extends { banner: { imageUrl: string | null } }>(c: T): T {
+    const url = c.banner?.imageUrl;
+    return url && url.startsWith('/') ? { ...c, banner: { ...c.banner, imageUrl: this.root + url } } : c;
+  }
+  async setBannerColor(id: string, color: string | null, version: string) {
+    return this.withRoot(await this.request<CourseDetail>('PUT', `/courses/${id}/banner`, { color }, { ifMatch: version }));
+  }
+  async uploadBanner(id: string, file: UploadFile, version: string) {
+    const form = new FormData();
+    if (file.file) form.append('file', file.file, file.name);
+    else form.append('file', { uri: file.uri, name: file.name, type: file.mimeType ?? 'image/jpeg', size: file.size } as unknown as Blob);
+    return this.withRoot(await this.request<CourseDetail>('POST', `/courses/${id}/banner/image`, form, { ifMatch: version }));
+  }
+  async removeBanner(id: string, version: string) {
+    return this.withRoot(await this.request<CourseDetail>('DELETE', `/courses/${id}/banner/image`, undefined, { ifMatch: version }));
+  }
+
+  // ---------- Quizze ----------
+  createQuiz(id: string, sectionId: string, input: QuizInput) {
+    return this.request<QuizDetail>('POST', `/courses/${id}/sections/${sectionId}/quizzes`, input);
+  }
+  quiz(id: string, quizId: string) {
+    return this.request<QuizDetail>('GET', `/courses/${id}/quizzes/${quizId}`);
+  }
+  updateQuiz(id: string, quizId: string, input: QuizInput, version: string) {
+    return this.request<QuizDetail>('PUT', `/courses/${id}/quizzes/${quizId}`, input, { ifMatch: version });
+  }
+  deleteQuiz(id: string, quizId: string) {
+    return this.request<void>('DELETE', `/courses/${id}/quizzes/${quizId}`);
+  }
+  submitQuiz(id: string, quizId: string, answers: AnswerInput[]) {
+    return this.request<QuizDetail>('POST', `/courses/${id}/quizzes/${quizId}/submissions`, { answers }, { retry: false });
+  }
+  submissions(id: string, quizId: string) {
+    return this.request<Submission[]>('GET', `/courses/${id}/quizzes/${quizId}/submissions`);
+  }
+  grade(id: string, quizId: string, submissionId: string, grades: { questionId: string; points: number }[]) {
+    return this.request<Submission>('PUT', `/courses/${id}/quizzes/${quizId}/submissions/${submissionId}/grades`, { grades });
+  }
+
+  // ---------- Teilnehmer-Vorschläge und Fehlerprotokoll ----------
+  searchUsers(q: string) {
+    return this.request<UserSuggestion[]>('GET', '/users/search?q=' + encodeURIComponent(q));
+  }
+  reportErrors(entries: unknown[], platform: string, appVersion: string) {
+    return this.request<void>('POST', '/client-errors', { entries, platform, appVersion }, { retry: false });
+  }
+  clientErrors(limit = 200) {
+    return this.request<ClientErrorEntry[]>('GET', '/client-errors?limit=' + limit);
+  }
+  clearClientErrors() {
+    return this.request<void>('DELETE', '/client-errors');
   }
 
   // ---------- Verwaltung ----------

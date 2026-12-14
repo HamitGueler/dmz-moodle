@@ -18,10 +18,21 @@ export function StatusBadge({ status }: { status: CourseStatus }) {
   );
 }
 
-export function Tag({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'accent' }) {
+const tagTones = {
+  neutral: ['bg-secondary-100', 'text-typography-700'],
+  accent: ['bg-tertiary-100', 'text-tertiary-800'],
+  success: ['bg-success-50', 'text-success-700'],
+  warning: ['bg-warning-50', 'text-warning-800'],
+  danger: ['bg-error-50', 'text-error-700'],
+} as const;
+
+export type TagTone = keyof typeof tagTones;
+
+export function Tag({ label, tone = 'neutral' }: { label: string; tone?: TagTone }) {
+  const [bg, fg] = tagTones[tone];
   return (
-    <Badge className={`${tone === 'accent' ? 'bg-tertiary-100' : 'bg-secondary-100'} rounded-full px-2.5 py-0.5 self-start`}>
-      <BadgeText className={`${tone === 'accent' ? 'text-tertiary-800' : 'text-typography-700'} normal-case font-medium text-xs`}>{label}</BadgeText>
+    <Badge className={`${bg} rounded-full px-2.5 py-0.5 self-start`}>
+      <BadgeText className={`${fg} normal-case font-medium text-xs`}>{label}</BadgeText>
     </Badge>
   );
 }

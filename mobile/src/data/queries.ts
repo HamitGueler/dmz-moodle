@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../auth/session';
-import type { CopyCourseInput, CourseDetail, CourseInput, CourseRole, CourseStatus, MaterialInput, SectionInput, UploadFile, UserRole } from './types';
+import type { AnswerInput, CopyCourseInput, CourseDetail, CourseInput, CourseRole, CourseStatus, MaterialInput, QuizDetail, QuizInput, SectionInput, UploadFile, UserRole } from './types';
 
 /**
  * Datenzugriff mit TanStack Query (README, Abschnitt 6): Zwischenspeicher je Ansicht,
@@ -16,6 +16,8 @@ export const keys = {
   circles: ['circles'] as const,
   circleOverview: ['circles', 'overview'] as const,
   circleMembers: (id: string) => ['circles', 'members', id] as const,
+  quiz: (courseId: string, quizId: string) => ['quiz', courseId, quizId] as const,
+  submissions: (courseId: string, quizId: string) => ['quiz', courseId, quizId, 'submissions'] as const,
 };
 
 export function useCourses(params: { search?: string; status?: CourseStatus; scope?: 'mine' | 'all' } = {}) {
@@ -90,6 +92,9 @@ export function useCourseActions(course: CourseDetail | undefined) {
     deleteMaterial: useMutation({ mutationFn: (v: { sectionId: string; materialId: string }) => api.deleteMaterial(id, v.sectionId, v.materialId), ...settle }),
     reorderMaterials: useMutation({ mutationFn: (v: { sectionId: string; ids: string[] }) => api.reorderMaterials(id, v.sectionId, v.ids), ...settle }),
     upload: useMutation({ mutationFn: (v: { sectionId: string; file: UploadFile; title?: string }) => api.uploadMaterial(id, v.sectionId, v.file, v.title), ...settle }),
+    setBannerColor: useMutation({ mutationFn: (color: string | null) => api.setBannerColor(id, color, course!.version), onSuccess: setDetail, ...settle }),
+    uploadBanner: useMutation({ mutationFn: (file: UploadFile) => api.uploadBanner(id, file, course!.version), onSuccess: setDetail, ...settle }),
+    removeBanner: useMutation({ mutationFn: () => api.removeBanner(id, course!.version), onSuccess: setDetail, ...settle }),
     addMember: useMutation({ mutationFn: (v: { username: string; role: CourseRole }) => api.addMember(id, v.username, v.role), ...settle }),
     removeMember: useMutation({ mutationFn: (userId: string) => api.removeMember(id, userId), ...settle }),
   };
@@ -165,4 +170,70 @@ export function useCircleActions() {
 export function useFileLink() {
   const api = useApi();
   return useMutation({ mutationFn: (v: { courseId: string; sectionId: string; materialId: string }) => api.fileLink(v.courseId, v.sectionId, v.materialId) });
+}
+
+// ---------- Quizze ----------
+export function useQuiz(courseId: string, quizId: string | undefined) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.quiz(courseId, quizId ?? ''), queryFn: () => api.quiz(courseId, quizId!), enabled: !!quizId });
+}
+
+export function useQuizSubmissions(courseId: string, quizId: string) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.submissions(courseId, quizId), queryFn: () => api.submissions(courseId, quizId) });
+}
+
+/** Quiz anlegen, ändern, löschen, abgeben und bewerten; lädt danach Kurs und Quiz neu. */
+export function useQuizActions(courseId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const invalidate = useInvalidateCourse();
+  const refresh = (quizId?: string) =>
+    Promise.all([
+      invalidate(courseId),
+      quizId ? qc.invalidateQueries({ queryKey: keys.quiz(courseId, quizId) }) : Promise.resolve(),
+      quizId ? qc.invalidateQueries({ queryKey: keys.submissions(courseId, quizId) }) : Promise.resolve(),
+    ]);
+  const put = (q: QuizDetail) => qc.setQueryData(keys.quiz(courseId, q.id), q);
+  return {
+    create: useMutation({ mutationFn: (v: { sectionId: string; input: QuizInput }) => api.createQuiz(courseId, v.sectionId, v.input), onSuccess: put, onSettled: () => refresh() }),
+    update: useMutation({
+      mutationFn: (v: { quizId: string; input: QuizInput; version: string }) => api.updateQuiz(courseId, v.quizId, v.input, v.version),
+      onSuccess: put,
+      onSettled: (_d, _e, v) => refresh(v.quizId),
+    }),
+    remove: useMutation({
+      mutationFn: (quizId: string) => api.deleteQuiz(courseId, quizId),
+      onSuccess: (_d, quizId) => qc.removeQueries({ queryKey: keys.quiz(courseId, quizId) }),
+      onSettled: () => refresh(),
+    }),
+    submit: useMutation({
+      mutationFn: (v: { quizId: string; answers: AnswerInput[] }) => api.submitQuiz(courseId, v.quizId, v.answers),
+      onSuccess: put,
+      onSettled: (_d, _e, v) => refresh(v.quizId),
+    }),
+    grade: useMutation({
+      mutationFn: (v: { quizId: string; submissionId: string; grades: { questionId: string; points: number }[] }) => api.grade(courseId, v.quizId, v.submissionId, v.grades),
+      onSettled: (_d, _e, v) => refresh(v.quizId),
+    }),
+  };
+}
+
+// ---------- Teilnehmer-Vorschläge ----------
+export function useUserSuggestions(query: string) {
+  const api = useApi();
+  const q = query.trim();
+  return useQuery({ queryKey: ['user-search', q], queryFn: () => api.searchUsers(q), enabled: q.length >= 2, placeholderData: keepPreviousData, staleTime: 30_000 });
+}
+
+// ---------- Fehlerprotokoll ----------
+export function useClientErrors() {
+  const api = useApi();
+  return useQuery({ queryKey: ['client-errors'], queryFn: () => api.clientErrors() });
+}
+
+export function useClearClientErrors() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api.clearClientErrors(), onSettled: () => qc.invalidateQueries({ queryKey: ['client-errors'] }) });
 }

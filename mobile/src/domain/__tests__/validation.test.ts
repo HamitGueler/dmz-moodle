@@ -51,4 +51,35 @@ describe('Eingaberegeln', () => {
     expect(v.materialTitleError(' ')).toBeDefined();
     expect(v.materialBodyError('Text')).toBeUndefined();
   });
+
+  it('Quizfragen wie im Backend', () => {
+    expect(v.quizTitleError('  ')).toBeDefined();
+    expect(v.questionError(2, 'SingleChoice', 'Frage?', 1, [{ text: 'A', correct: true }, { text: 'B', correct: true }])).toBe('Frage 2: Bitte genau eine richtige Antwort markieren.');
+    expect(v.questionError(1, 'MultipleChoice', 'Frage?', 1, [{ text: 'A', correct: false }, { text: 'B', correct: false }])).toMatch(/mindestens eine richtige/);
+    expect(v.questionError(1, 'TrueFalse', 'Stimmt das?', 1, [{ text: 'Wahr', correct: true }, { text: 'Falsch', correct: false }])).toBeUndefined();
+    expect(v.questionError(1, 'Text', 'Erkläre.', 101, [])).toMatch(/Punkte/);
+    expect(v.questionError(1, 'SingleChoice', '', 1, [])).toMatch(/Bitte eine Frage/);
+  });
+
+  it('Automatische Bewertung: alles oder nichts', () => {
+    expect(v.autoScore('MultipleChoice', 2, ['a', 'b'], ['b', 'a'])).toBe(2);
+    expect(v.autoScore('MultipleChoice', 2, ['a', 'b'], ['a'])).toBe(0);
+    expect(v.autoScore('MultipleChoice', 2, ['a'], ['a', 'c'])).toBe(0);
+    expect(v.autoScore('Text', 3, [], [])).toBeNull();
+  });
+
+  it('Frist in deutscher Zeit (Sommer- und Winterzeit)', () => {
+    expect(v.parseDue('24.12.2026', '18:00')).toEqual({ iso: '2026-12-24T17:00:00.000Z' });
+    expect(v.parseDue('01.07.2026', '18:00')).toEqual({ iso: '2026-07-01T16:00:00.000Z' });
+    expect(v.parseDue('31.02.2026', '10:00')).toHaveProperty('error');
+    expect(v.parseDue('2026-12-24', '10:00')).toHaveProperty('error');
+    expect(v.parseDue('24.12.2026', '25:00')).toHaveProperty('error');
+  });
+
+  it('Bannerbilder', () => {
+    expect(v.bannerImageError('foto.JPG', 1000)).toBeUndefined();
+    expect(v.bannerImageError('foto.gif', 1000)).toBeDefined();
+    expect(v.bannerImageError('foto.png', 6 * 1024 * 1024)).toMatch(/5 MB/);
+  });
 });
+

@@ -195,4 +195,86 @@ describe('Vorschau-Server', () => {
     const link = await student.fileLink(tajwid.id, sectionId, upload.id);
     expect(link.url).toBeTruthy();
   });
+
+  it('Quiz: Schüler sieht keine Lösungen, gibt einmal ab, Lehrkraft bewertet die Textaufgabe', async () => {
+    const teacher = await as('lehrer');
+    const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;
+    const sectionId = (await teacher.course(tajwid.id)).sections[0]!.id;
+    await expect(
+      teacher.createQuiz(tajwid.id, sectionId, { title: 'Test', description: '', required: false, dueAt: null, visible: true, questions: [{ kind: 'SingleChoice', prompt: 'Frage?', points: 1, options: [{ text: 'A', correct: false }, { text: 'B', correct: false }] }] }),
+    ).rejects.toMatchObject({ status: 400, message: 'Frage 1: Bitte genau eine richtige Antwort markieren.' });
+    const quiz = await teacher.createQuiz(tajwid.id, sectionId, {
+      title: 'Kurztest', description: '', required: true, dueAt: null, visible: true,
+      questions: [
+        { kind: 'TrueFalse', prompt: 'Tajwid regelt die Rezitation.', points: 1, options: [{ text: 'Wahr', correct: true }, { text: 'Falsch', correct: false }] },
+        { kind: 'Text', prompt: 'Warum?', points: 2, sampleAnswer: 'Damit die Bedeutung stimmt.' },
+      ],
+    });
+
+    const student = await as('schueler');
+    const view = await student.quiz(tajwid.id, quiz.id);
+    expect(view.canSubmit).toBe(true);
+    expect(view.questions.flatMap((q) => q.options).every((o) => o.isCorrect === null)).toBe(true);
+    expect(view.questions[1]!.sampleAnswer).toBeNull();
+    const [tf, text] = view.questions;
+    const done = await student.submitQuiz(tajwid.id, quiz.id, [{ questionId: tf!.id, optionIds: [tf!.options[0]!.id] }, { questionId: text!.id, text: 'Damit nichts verfälscht wird.' }]);
+    expect(done.mySubmission).toMatchObject({ status: 'AwaitingReview', score: 1, maxScore: 3 });
+    expect(done.questions[0]!.options[0]!.isCorrect).toBe(true);
+    await expect(student.submitQuiz(tajwid.id, quiz.id, [])).rejects.toMatchObject({ status: 409 });
+    await expect(teacher.submitQuiz(tajwid.id, quiz.id, [])).rejects.toMatchObject({ status: 400 });
+
+    const [sub] = await teacher.submissions(tajwid.id, quiz.id);
+    await expect(teacher.grade(tajwid.id, quiz.id, sub!.id, [{ questionId: text!.id, points: 5 }])).rejects.toMatchObject({ status: 400 });
+    await expect(student.grade(tajwid.id, quiz.id, sub!.id, [{ questionId: text!.id, points: 2 }])).rejects.toMatchObject({ status: 403 });
+    const graded = await teacher.grade(tajwid.id, quiz.id, sub!.id, [{ questionId: text!.id, points: 2 }]);
+    expect(graded).toMatchObject({ status: 'Graded', score: 3 });
+    const summary = (await student.course(tajwid.id)).sections[0]!.quizzes.find((q) => q.id === quiz.id)!;
+    expect(summary.mySubmission).toMatchObject({ status: 'Graded', score: 3 });
+    expect(summary.submissionCount).toBeNull();
+
+    // Nach Abgaben sind die Fragen fest, Frist und Pflicht lassen sich ändern.
+    const fresh = await teacher.quiz(tajwid.id, quiz.id);
+    expect(fresh.hasSubmissions).toBe(true);
+    await expect(teacher.updateQuiz(tajwid.id, quiz.id, { title: 'Kurztest', description: '', required: false, dueAt: null, visible: true, questions: [{ kind: 'Text', prompt: 'Neu?', points: 1 }] }, fresh.version)).rejects.toMatchObject({ status: 400 });
+    const changed = await teacher.updateQuiz(tajwid.id, quiz.id, { title: 'Kurztest', description: '', required: false, dueAt: null, visible: true, questions: null }, fresh.version);
+    expect(changed.required).toBe(false);
+    await expect(teacher.updateQuiz(tajwid.id, quiz.id, { title: 'Alt', description: '', required: true, dueAt: null, visible: true, questions: null }, fresh.version)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('Quiz mit abgelaufener Frist und ausgeblendete Quizze', async () => {
+    const teacher = await as('lehrer');
+    const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;
+    const sectionId = (await teacher.course(tajwid.id)).sections[0]!.id;
+    const questions = [{ kind: 'Text' as const, prompt: 'Frage?', points: 1 }];
+    const late = await teacher.createQuiz(tajwid.id, sectionId, { title: 'Alt', description: '', required: true, dueAt: new Date(Date.now() - 60_000).toISOString(), visible: true, questions });
+    const hidden = await teacher.createQuiz(tajwid.id, sectionId, { title: 'Versteckt', description: '', required: false, dueAt: null, visible: false, questions });
+    const student = await as('schueler');
+    expect((await student.quiz(tajwid.id, late.id)).canSubmit).toBe(false);
+    await expect(student.submitQuiz(tajwid.id, late.id, [])).rejects.toMatchObject({ status: 400 });
+    await expect(student.quiz(tajwid.id, hidden.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('Banner, Teilnehmer-Vorschläge und Fehlerprotokoll', async () => {
+    const teacher = await as('lehrer');
+    const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;
+    const detail = await teacher.course(tajwid.id);
+    await expect(teacher.setBannerColor(tajwid.id, '#FF00FF', detail.version)).rejects.toMatchObject({ status: 400 });
+    const colored = await teacher.setBannerColor(tajwid.id, '#3e6b73', detail.version);
+    expect(colored.banner.color).toBe('#3E6B73');
+    await expect(teacher.setBannerColor(tajwid.id, null, detail.version)).rejects.toMatchObject({ status: 409 });
+    await expect(teacher.uploadBanner(tajwid.id, { name: 'bild.gif', size: 3, file: new Blob(['abc']) }, colored.version)).rejects.toMatchObject({ status: 400 });
+
+    const hits = await teacher.searchUsers('fa');
+    expect(hits[0]!.displayName).toBe('Fatima Demir');
+    const student = await as('schueler');
+    await expect(student.searchUsers('fa')).rejects.toMatchObject({ status: 403 });
+
+    await student.reportErrors([{ source: 'api', name: 'TypeError', message: 'kaputt' }], 'web', '1.0.0');
+    await expect(student.clientErrors()).rejects.toMatchObject({ status: 403 });
+    const admin = await as('admin');
+    expect((await admin.clientErrors())[0]).toMatchObject({ name: 'TypeError', role: 'Student', platform: 'web' });
+    await admin.clearClientErrors();
+    expect(await admin.clientErrors()).toHaveLength(0);
+  });
 });
+

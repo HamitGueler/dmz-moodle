@@ -11,6 +11,7 @@ import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
 import { FadeIn } from '../motion';
 import { MaterialList } from './MaterialList';
+import { QuizList } from '../quiz/QuizList';
 import { errorMessage } from '../../data/api';
 import type { CourseDetail, Section } from '../../data/types';
 import type { useCourseActions } from '../../data/queries';
@@ -21,7 +22,7 @@ type Actions = ReturnType<typeof useCourseActions>;
 /**
  * Abschnitte eines Kurses. Verwaltende können anlegen, umbenennen, verschieben, ausblenden und
  * löschen; Teilnehmende sehen nur sichtbare Abschnitte. Jeder Abschnitt enthält Material
- * (Texte, Links, Dateien); Aufgaben und Quizze folgen (README, Abschnitt 2).
+ * (Texte, Links, Dateien) und Quizze (README, Abschnitt 5).
  */
 export function SectionList({ course, actions }: { course: CourseDetail; actions: Actions }) {
   const editable = course.permissions.canEditContent;
@@ -77,6 +78,7 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
                   </HStack>
                   {!!s.summary && <Text size="sm" className="text-typography-600">{s.summary}</Text>}
                   <MaterialList courseId={course.id} section={s} editable={editable} actions={actions} />
+                  <QuizList courseId={course.id} section={s} manage={course.permissions.canManage} editable={editable} />
                 </VStack>
               </HStack>
               {editable && (

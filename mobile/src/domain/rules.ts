@@ -31,6 +31,15 @@ export const canCopy = (role: UserRole, membership: CourseRole | null) => canCre
 
 export const canSeeSection = (canManageCourse: boolean, visible: boolean) => canManageCourse || visible;
 
+/** Quizze (wie QuizRules im Backend): Verwaltende sehen alles, Teilnehmende nur sichtbare Quizze in sichtbaren Abschnitten. */
+export const canSeeQuiz = (canManageCourse: boolean, sectionVisible: boolean, quizVisible: boolean) => canManageCourse || (sectionVisible && quizVisible);
+
+export const isOverdue = (dueAt: string | null, now: Date = new Date()) => !!dueAt && now.getTime() > new Date(dueAt).getTime();
+
+/** Abgeben: nicht als Kursleitung, nur einmal, nur sichtbar, im veröffentlichten Kurs und vor der Frist. */
+export const canSubmitQuiz = (canManageCourse: boolean, status: CourseStatus, quizVisible: boolean, dueAt: string | null, alreadySubmitted: boolean, now: Date = new Date()) =>
+  !canManageCourse && !alreadySubmitted && quizVisible && status === 'Published' && !isOverdue(dueAt, now);
+
 export const canSelfEnroll = (status: CourseStatus) => status === 'Published';
 
 const transitions: Record<CourseStatus, CourseStatus[]> = {

@@ -43,6 +43,7 @@ export type CourseSummary = {
   updatedAt: string;
   audience: CourseAudience;
   circles: CircleRef[];
+  banner: Banner;
 };
 
 export type Material = {
@@ -61,7 +62,85 @@ export type Material = {
   version: string;
 };
 
-export type Section = { id: string; title: string; summary: string; position: number; visible: boolean; version: string; materials: Material[] };
+export type Section = { id: string; title: string; summary: string; position: number; visible: boolean; version: string; materials: Material[]; quizzes: QuizSummary[] };
+
+/** Kursbanner: Farbe aus der Palette (null = automatisch) und optional ein Bild (signierte Adresse). */
+export type Banner = { color: string | null; imageUrl: string | null };
+
+// ---------- Quizze ----------
+export type QuestionKind = 'SingleChoice' | 'MultipleChoice' | 'TrueFalse' | 'Text';
+export type SubmissionStatus = 'AwaitingReview' | 'Graded';
+export type SubmissionSummary = { status: SubmissionStatus; score: number; maxScore: number; submittedAt: string };
+export type QuizSummary = {
+  id: string;
+  title: string;
+  required: boolean;
+  dueAt: string | null;
+  visible: boolean;
+  questionCount: number;
+  maxScore: number;
+  mySubmission: SubmissionSummary | null;
+  /** Nur für Verwaltende, sonst null. */
+  submissionCount: number | null;
+  awaitingReviewCount: number | null;
+};
+/** isCorrect nur für Verwaltende oder nach der eigenen Abgabe, sonst null. */
+export type QuizOption = { id: string; text: string; isCorrect: boolean | null };
+export type Question = { id: string; kind: QuestionKind; prompt: string; points: number; options: QuizOption[]; sampleAnswer: string | null };
+export type Answer = { questionId: string; optionIds: string[]; text: string | null; points: number | null };
+export type Submission = {
+  id: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  status: SubmissionStatus;
+  score: number;
+  maxScore: number;
+  submittedAt: string;
+  gradedAt: string | null;
+  answers: Answer[];
+};
+export type QuizDetail = {
+  id: string;
+  sectionId: string;
+  title: string;
+  description: string;
+  required: boolean;
+  dueAt: string | null;
+  visible: boolean;
+  maxScore: number;
+  questions: Question[];
+  canManage: boolean;
+  canSubmit: boolean;
+  hasSubmissions: boolean;
+  mySubmission: Submission | null;
+  version: string;
+};
+export type QuestionInput = { kind: QuestionKind; prompt: string; points: number; options?: { text: string; correct: boolean }[]; sampleAnswer?: string | null };
+/** questions null = Fragen unverändert lassen. */
+export type QuizInput = { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: QuestionInput[] | null };
+export type AnswerInput = { questionId: string; optionIds?: string[]; text?: string };
+
+export type UserSuggestion = { id: string; username: string; displayName: string; role: UserRole };
+
+export type ClientErrorEntry = {
+  id: string;
+  at: string;
+  receivedAt: string;
+  userId: string | null;
+  userName: string;
+  role: string;
+  source: string;
+  name: string;
+  message: string;
+  stack: string | null;
+  componentStack: string | null;
+  fatal: boolean;
+  action: string | null;
+  status: number | null;
+  platform: string | null;
+  appVersion: string | null;
+};
 
 export type CourseDetail = {
   id: string;
@@ -79,6 +158,7 @@ export type CourseDetail = {
   version: string;
   audience: CourseAudience;
   circles: CircleRef[];
+  banner: Banner;
 };
 
 export type Member = { userId: string; username: string; displayName: string; role: CourseRole; joinedAt: string };

@@ -1,4 +1,4 @@
-import type { CircleStatus, CourseAudience, CourseRole, CourseStatus, UserRole } from '../data/types';
+import type { CircleStatus, CourseAudience, CourseRole, CourseStatus, QuestionKind, UserRole } from '../data/types';
 
 /** Deutsche Bezeichnungen und Formatierung (README, Abschnitt 3 „Sprache“). */
 export const roleLabel: Record<UserRole, string> = { Admin: 'Admin', Teacher: 'Lehrkraft', Student: 'Schüler·in' };
@@ -70,4 +70,34 @@ export function courseAccent(id: string): string {
   let hash = 0;
   for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
   return courseAccents[hash % courseAccents.length] ?? courseAccents[0];
+}
+
+export const questionKindLabel: Record<QuestionKind, string> = {
+  SingleChoice: 'Single Choice',
+  MultipleChoice: 'Multiple Choice',
+  TrueFalse: 'Wahr oder falsch',
+  Text: 'Textaufgabe',
+};
+
+const dateTimeFormat = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
+
+/** „24.12.2026, 18:00“ in deutscher Zeit. */
+export function formatDateTime(iso: string): string {
+  return dateTimeFormat.format(new Date(iso));
+}
+
+/** Datum und Uhrzeit getrennt für Eingabefelder („24.12.2026“, „18:00“). */
+export function splitDateTime(iso: string): { date: string; time: string } {
+  const [date = '', time = ''] = formatDateTime(iso).split(', ');
+  return { date, time };
+}
+
+/** Text für die Frist: „Frist: 24.12.2026, 18:00“, „Frist abgelaufen“ oder „Keine Frist“. */
+export function dueLabel(dueAt: string | null, now: Date = new Date()): string {
+  if (!dueAt) return 'Keine Frist';
+  return now.getTime() > new Date(dueAt).getTime() ? `Frist abgelaufen (${formatDateTime(dueAt)})` : `Frist: ${formatDateTime(dueAt)}`;
+}
+
+export function scoreLabel(score: number, max: number): string {
+  return `${score} von ${max} ${max === 1 ? 'Punkt' : 'Punkten'}`;
 }

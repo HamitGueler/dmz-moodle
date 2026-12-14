@@ -1,3 +1,5 @@
+import type { QuestionKind } from '../data/types';
+
 /**
  * Eingaberegeln für sofortige Rückmeldung im Formular (README, Abschnitt 5). Gleiche Grenzen
  * und Texte wie im Backend (DmzMoodle.Domain/Validation.cs); geprüft wird dort noch einmal.
@@ -16,7 +18,81 @@ export const limits = {
   materialBodyMax: 50_000,
   urlMax: 2000,
   fileMaxBytes: 50 * 1024 * 1024,
+  bannerImageMaxBytes: 5 * 1024 * 1024,
+  quizTitleMax: 120,
+  quizDescriptionMax: 2000,
+  questionPromptMax: 2000,
+  optionTextMax: 500,
+  answerTextMax: 4000,
+  questionsMax: 50,
+  optionsMax: 10,
+  pointsMax: 100,
 } as const;
+
+/** Bannerbilder: nur PNG, JPEG, WebP (wie im Backend). */
+export const bannerImageTypes: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+export function bannerImageError(fileName: string, size: number): string | undefined {
+  if (size <= 0) return 'Das Bild ist leer.';
+  if (size > limits.bannerImageMaxBytes) return 'Das Bild ist zu groß (höchstens 5 MB).';
+  const ext = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')).toLowerCase() : '';
+  return bannerImageTypes[ext] ? undefined : 'Bitte ein Bild im Format PNG, JPEG oder WebP wählen.';
+}
+
+export function quizTitleError(title: string): string | undefined {
+  const t = title.trim();
+  if (!t) return 'Bitte einen Titel für das Quiz angeben.';
+  return t.length > limits.quizTitleMax ? `Der Titel darf höchstens ${limits.quizTitleMax} Zeichen haben.` : undefined;
+}
+
+/** Prüft eine Frage wie Validation.QuestionError im Backend; position ist 1-basiert. */
+export function questionError(position: number, kind: QuestionKind, prompt: string, points: number, options: { text: string; correct: boolean }[]): string | undefined {
+  const prefix = `Frage ${position}: `;
+  const p = prompt.trim();
+  if (!p) return prefix + 'Bitte eine Frage eingeben.';
+  if (p.length > limits.questionPromptMax) return prefix + `Die Frage darf höchstens ${limits.questionPromptMax} Zeichen haben.`;
+  if (!Number.isInteger(points) || points < 0 || points > limits.pointsMax) return prefix + `Punkte müssen zwischen 0 und ${limits.pointsMax} liegen.`;
+  if (kind === 'Text') return options.length === 0 ? undefined : prefix + 'Textaufgaben haben keine Antwortoptionen.';
+  if (options.some((o) => !o.text.trim())) return prefix + 'Bitte alle Antwortoptionen ausfüllen.';
+  if (options.some((o) => o.text.trim().length > limits.optionTextMax)) return prefix + `Eine Antwort darf höchstens ${limits.optionTextMax} Zeichen haben.`;
+  const correct = options.filter((o) => o.correct).length;
+  if (kind === 'TrueFalse' && (options.length !== 2 || correct !== 1)) return prefix + 'Bitte „Wahr“ oder „Falsch“ als richtige Antwort wählen.';
+  if ((kind === 'SingleChoice' || kind === 'MultipleChoice') && (options.length < 2 || options.length > limits.optionsMax)) return prefix + `Bitte 2 bis ${limits.optionsMax} Antwortoptionen angeben.`;
+  if (kind === 'SingleChoice' && correct !== 1) return prefix + 'Bitte genau eine richtige Antwort markieren.';
+  if (kind === 'MultipleChoice' && correct < 1) return prefix + 'Bitte mindestens eine richtige Antwort markieren.';
+  return undefined;
+}
+
+/** Automatische Bewertung wie im Backend: volle Punkte nur bei genau den richtigen Optionen, sonst 0; Text: null. */
+export function autoScore(kind: QuestionKind, points: number, correct: string[], selected: string[]): number | null {
+  if (kind === 'Text') return null;
+  return correct.length === selected.length && correct.every((c) => selected.includes(c)) ? points : 0;
+}
+
+/**
+ * Frist aus Datum „TT.MM.JJJJ“ und Uhrzeit „HH:MM“ (deutsche Zeit) als ISO-Zeitpunkt.
+ * Gibt einen Fehlertext zurück, wenn die Eingabe nicht passt.
+ */
+export function parseDue(date: string, time: string): { iso: string } | { error: string } {
+  const d = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(date.trim());
+  if (!d) return { error: 'Datum bitte als TT.MM.JJJJ eingeben, z. B. 24.12.2026.' };
+  const t = /^(\d{1,2}):(\d{2})$/.exec(time.trim() || '23:59');
+  if (!t) return { error: 'Uhrzeit bitte als HH:MM eingeben, z. B. 18:00.' };
+  const [day, month, year, hour, minute] = [Number(d[1]), Number(d[2]), Number(d[3]), Number(t[1]), Number(t[2])];
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return { error: 'Bitte ein gültiges Datum und eine gültige Uhrzeit eingeben.' };
+  // Deutsche Zeit: Versatz für genau diesen Tag bestimmen (Sommer- oder Winterzeit).
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  const offset = berlinOffsetMinutes(new Date(guess));
+  if (new Date(Date.UTC(year, month - 1, day)).getUTCMonth() !== month - 1) return { error: 'Bitte ein gültiges Datum eingeben.' };
+  return { iso: new Date(guess - offset * 60_000).toISOString() };
+}
+
+function berlinOffsetMinutes(at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'));
+  return Math.round((local - at.getTime()) / 60_000);
+}
 
 /** Erlaubte Dateitypen für Lernmaterial, wie im Backend (keine ausführbaren Dateien, kein HTML, kein SVG). */
 export const allowedFileTypes: Record<string, string> = {

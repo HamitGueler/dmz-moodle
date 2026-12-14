@@ -8,6 +8,11 @@ import {
   isCommunityCode,
   materialBodyError,
   materialTitleError,
+  questionError,
+  quizTitleError,
+  autoScore,
+  bannerImageError,
+  limits,
   normalizeEnrollmentKey,
   normalizeUsername,
   passwordError,
@@ -15,7 +20,8 @@ import {
   urlError,
   usernameError,
 } from '../../domain/validation';
-import type { Circle, CircleMember, CircleRef, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Section, User, UserRole } from '../types';
+import { courseAccents } from '../../domain/format';
+import type { Answer, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
 
 /**
  * Vorschau-Server (README, Abschnitt 11 „Vorschau“): beantwortet die API-Aufrufe direkt in der
@@ -31,13 +37,15 @@ export const PREVIEW_COMMUNITY_CODE = '1234';
 type StoredUser = User & { password: string };
 /** Datei in der Vorschau: Adresse im Speicher des Browsers bzw. lokale Datei des Geräts (geht beim Neuladen verloren). */
 type StoredMaterial = Material & { fileUrl?: string };
-type StoredSection = Omit<Section, 'materials'> & { materials: StoredMaterial[] };
+type StoredQuestion = Omit<Question, 'options'> & { options: { id: string; text: string; isCorrect: boolean }[] };
+type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore'> & { position: number; questions: StoredQuestion[]; submissions: Submission[] };
+type StoredSection = Omit<Section, 'materials' | 'quizzes'> & { materials: StoredMaterial[]; quizzes: StoredQuiz[] };
 type StoredCourse = Omit<CourseDetail, 'myRole' | 'teachers' | 'studentCount' | 'permissions' | 'sections' | 'circles'> & { sections: StoredSection[]; circleIds: string[] };
 type Membership = { courseId: string; userId: string; role: CourseRole; joinedAt: string };
-type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string };
+type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[] };
 
-// v2: Kreise, Zielgruppen und Material. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v2';
+// v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
+const STORAGE_KEY = 'dmz-moodle-vorschau-v3';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -64,9 +72,23 @@ function seed(): State {
   const material = (kind: MaterialKind, title: string, position: number, content: { body?: string; url?: string }): StoredMaterial => ({
     id: uid(), kind, title, body: content.body ?? null, url: content.url ?? null, fileName: null, contentType: null, size: null, position, updatedAt: t, version: version(),
   });
-  const section = (title: string, summary: string, position: number, visible = true, materials: StoredMaterial[] = []): StoredSection => ({ id: uid(), title, summary, position, visible, version: version(), materials });
+  const section = (title: string, summary: string, position: number, visible = true, materials: StoredMaterial[] = [], quizzes: StoredQuiz[] = []): StoredSection => ({ id: uid(), title, summary, position, visible, version: version(), materials, quizzes });
+  const option = (text: string, isCorrect = false) => ({ id: uid(), text, isCorrect });
+  const question = (kind: QuestionKind, prompt: string, points: number, options: { id: string; text: string; isCorrect: boolean }[] = [], sampleAnswer: string | null = null): StoredQuestion => ({ id: uid(), kind, prompt, points, options, sampleAnswer });
+  const makharidschQuiz: StoredQuiz = {
+    id: uid(), sectionId: '', title: 'Wiederholung: Makharidsch', description: 'Kurze Wiederholung zu den Artikulationsstellen. Die Auswahlfragen werden sofort ausgewertet, die Textaufgabe bewertet die Lehrkraft.',
+    required: true, dueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), visible: true, position: 0, version: version(),
+    questions: [
+      question('SingleChoice', 'Wie viele Hauptbereiche der Artikulation gibt es?', 2, [option('Drei'), option('Fünf', true), option('Sieben')]),
+      question('MultipleChoice', 'Welche Bereiche gehören zu den Artikulationsstellen?', 2, [option('Der Rachen (al-Halq)', true), option('Die Lippen (asch-Schafatan)', true), option('Die Ohren')]),
+      question('TrueFalse', 'Die Nase (al-Chaischum) ist eine Artikulationsstelle.', 1, [option('Wahr', true), option('Falsch')]),
+      question('Text', 'Beschreibe in eigenen Worten, warum die richtige Aussprache wichtig ist.', 3, [], 'Weil sich sonst die Bedeutung der Wörter ändern kann.'),
+    ],
+    submissions: [],
+  };
   const course = (title: string, description: string, status: CourseStatus, sections: StoredSection[], key: string | null, audience: CourseAudience = 'Enrolled', circles: Circle[] = []): StoredCourse => ({
     id: uid(), title, description, status, enrollmentKey: key, createdAt: t, updatedAt: t, version: version(), sections, audience, circleIds: circles.map((c) => c.id),
+    banner: { color: null, imageUrl: null },
   });
   const tajwid = course('Tajwid für Anfänger', 'Die Regeln der Koranrezitation Schritt für Schritt: Aussprache der Buchstaben, Dehnungen und Pausen. Für Brüder und Schwestern.', 'Published', [
     section('Allgemeines', 'Ablauf, Termine und Ansprechpartner.', 0, true, [
@@ -75,7 +97,7 @@ function seed(): State {
     ]),
     section('Woche 1: Makharidsch', 'Artikulationsstellen der arabischen Buchstaben.', 1, true, [
       material('Text', 'Die fünf Bereiche', 0, { body: '1. Der Mundraum (*al-Dschauf*)\n2. Der Rachen (*al-Halq*)\n3. Die Zunge (*al-Lisan*)\n4. Die Lippen (*asch-Schafatan*)\n5. Die Nase (*al-Chaischum*)' }),
-    ]),
+    ], [makharidschQuiz]),
     section('Woche 2: Nun Sakina und Tanwin', 'Izhar, Idgham, Iqlab und Ikhfa.', 2),
     section('Woche 3: Madd', 'Natürliche und abgeleitete Dehnungen.', 3, false),
   ], 'K7QM4XPA', 'Community');
@@ -100,7 +122,21 @@ function seed(): State {
     { courseId: sira.id, userId: student.id, role: 'Student', joinedAt: t },
     ...others.map((o) => ({ courseId: tajwid.id, userId: o.id, role: 'Student' as const, joinedAt: t })),
   ];
+  makharidschQuiz.sectionId = tajwid.sections[1]!.id;
+  // Eine Abgabe von Bilal, die noch auf Bewertung wartet: so ist die Bewertungsansicht gleich gefüllt.
+  const bilal = others[0]!;
+  const [q1, q2, q3, q4] = makharidschQuiz.questions as [StoredQuestion, StoredQuestion, StoredQuestion, StoredQuestion];
+  makharidschQuiz.submissions.push({
+    id: uid(), userId: bilal.id, displayName: bilal.displayName, username: bilal.username, status: 'AwaitingReview', score: 3, maxScore: 8, submittedAt: t, gradedAt: null,
+    answers: [
+      { questionId: q1.id, optionIds: [q1.options[1]!.id], text: null, points: 2 },
+      { questionId: q2.id, optionIds: [q2.options[0]!.id], text: null, points: 0 },
+      { questionId: q3.id, optionIds: [q3.options[0]!.id], text: null, points: 1 },
+      { questionId: q4.id, optionIds: [], text: 'Weil ein falscher Laut die Bedeutung verändern kann.', points: null },
+    ],
+  });
   return {
+    clientErrors: [],
     users: [admin, teacher, student, ...others],
     courses: [tajwid, sira, arabisch, usul, crown, ulum],
     members: memberships,
@@ -187,7 +223,28 @@ function detail(c: StoredCourse, u: StoredUser): CourseDetail {
     sections: [...c.sections]
       .sort((a, b) => a.position - b.position)
       .filter((s) => rules.canSeeSection(manage, s.visible))
-      .map((s) => ({ ...s, materials: [...s.materials].sort((a, b) => a.position - b.position).map(publicMaterial) })),
+      .map((s) => publicSection(s, u, manage)),
+    banner: c.banner,
+  };
+}
+
+const maxScore = (q: StoredQuiz) => q.questions.reduce((sum, x) => sum + x.points, 0);
+
+function quizSummary(q: StoredQuiz, u: StoredUser, manage: boolean): QuizSummary {
+  const mine = q.submissions.find((x) => x.userId === u.id);
+  return {
+    id: q.id, title: q.title, required: q.required, dueAt: q.dueAt, visible: q.visible, questionCount: q.questions.length, maxScore: maxScore(q),
+    mySubmission: mine ? { status: mine.status, score: mine.score, maxScore: mine.maxScore, submittedAt: mine.submittedAt } : null,
+    submissionCount: manage ? q.submissions.length : null,
+    awaitingReviewCount: manage ? q.submissions.filter((x) => x.status === 'AwaitingReview').length : null,
+  };
+}
+
+function publicSection(s: StoredSection, u: StoredUser, manage: boolean): Section {
+  return {
+    ...s,
+    materials: [...s.materials].sort((a, b) => a.position - b.position).map(publicMaterial),
+    quizzes: [...s.quizzes].sort((a, b) => a.position - b.position).filter((q) => manage || q.visible).map((q) => quizSummary(q, u, manage)),
   };
 }
 
@@ -195,7 +252,7 @@ function summary(c: StoredCourse, u: StoredUser): CourseSummary {
   const d = detail(c, u);
   return {
     id: d.id, title: d.title, description: d.description, status: d.status, myRole: d.myRole, teachers: d.teachers, studentCount: d.studentCount,
-    sectionCount: d.sections.length, updatedAt: d.updatedAt, audience: d.audience, circles: d.circles,
+    sectionCount: d.sections.length, updatedAt: d.updatedAt, audience: d.audience, circles: d.circles, banner: d.banner,
   };
 }
 
@@ -404,8 +461,8 @@ route('POST', '/courses', signedIn(({ body }, _p, u) => {
   const t = now();
   const c: StoredCourse = {
     id: uid(), title: String(body.title).trim(), description: String(body.description ?? '').trim(), status: 'Draft', enrollmentKey: null, createdAt: t, updatedAt: t, version: version(),
-    sections: [{ id: uid(), title: 'Allgemeines', summary: '', position: 0, visible: true, version: version(), materials: [] }],
-    audience: target.audience, circleIds: target.circleIds,
+    sections: [{ id: uid(), title: 'Allgemeines', summary: '', position: 0, visible: true, version: version(), materials: [], quizzes: [] }],
+    audience: target.audience, circleIds: target.circleIds, banner: { color: null, imageUrl: null },
   };
   db().courses.push(c);
   db().members.push({ courseId: c.id, userId: u.id, role: 'Teacher', joinedAt: t });
@@ -458,8 +515,19 @@ route('POST', '/courses/:id/copy', withCourse(({ body }, c, u) => {
   const t = now();
   const copy: StoredCourse = {
     id: uid(), title, description: c.description, status: 'Draft', enrollmentKey: null, createdAt: t, updatedAt: t, version: version(),
-    audience: target.audience, circleIds: target.circleIds,
-    sections: c.sections.map((s) => ({ ...s, id: uid(), version: version(), materials: s.materials.map((m) => ({ ...m, id: uid(), version: version(), updatedAt: t })) })),
+    audience: target.audience, circleIds: target.circleIds, banner: { ...c.banner },
+    sections: c.sections.map((s) => {
+      const sectionId = uid();
+      return {
+        ...s, id: sectionId, version: version(),
+        materials: s.materials.map((m) => ({ ...m, id: uid(), version: version(), updatedAt: t })),
+        // Quizze ohne Abgaben übernehmen (wie im Backend).
+        quizzes: s.quizzes.map((q) => ({
+          ...q, id: uid(), sectionId, version: version(), submissions: [],
+          questions: q.questions.map((x) => ({ ...x, id: uid(), options: x.options.map((o) => ({ ...o, id: uid() })) })),
+        })),
+      };
+    }),
   };
   db().courses.push(copy);
   db().members.push({ courseId: copy.id, userId: u.id, role: 'Teacher', joinedAt: t });
@@ -528,11 +596,11 @@ route('POST', '/courses/:id/sections', withCourse(({ body }, c, u) => {
   if (!requireEdit(c, u)) return problem(403, 'Dafür fehlt dir die Berechtigung.');
   const error = sectionTitleError(String(body.title ?? ''));
   if (error) return problem(400, error);
-  const s: StoredSection = { id: uid(), title: String(body.title).trim(), summary: String(body.summary ?? '').trim(), position: Math.max(-1, ...c.sections.map((x) => x.position)) + 1, visible: body.visible !== false, version: version(), materials: [] };
+  const s: StoredSection = { id: uid(), title: String(body.title).trim(), summary: String(body.summary ?? '').trim(), position: Math.max(-1, ...c.sections.map((x) => x.position)) + 1, visible: body.visible !== false, version: version(), materials: [], quizzes: [] };
   c.sections.push(s);
   touch(c);
   save();
-  return json(201, { ...s, materials: [] });
+  return json(201, publicSection(s, u, true));
 }));
 route('PUT', '/courses/:id/sections/order', withCourse(({ body }, c, u) => {
   if (!requireEdit(c, u)) return problem(403, 'Dafür fehlt dir die Berechtigung.');
@@ -544,7 +612,7 @@ route('PUT', '/courses/:id/sections/order', withCourse(({ body }, c, u) => {
   });
   touch(c);
   save();
-  return json(200, [...c.sections].sort((a, b) => a.position - b.position).map((x) => ({ ...x, materials: x.materials.map(publicMaterial) })));
+  return json(200, [...c.sections].sort((a, b) => a.position - b.position).map((x) => publicSection(x, u, true)));
 }));
 route('PUT', '/courses/:id/sections/:id', withCourse((ctx, c, u, params) => {
   if (!requireEdit(c, u)) return problem(403, 'Dafür fehlt dir die Berechtigung.');
@@ -561,7 +629,7 @@ route('PUT', '/courses/:id/sections/:id', withCourse((ctx, c, u, params) => {
   s.version = version();
   touch(c);
   save();
-  return json(200, { ...s, materials: s.materials.map(publicMaterial) });
+  return json(200, publicSection(s, u, true));
 }));
 route('DELETE', '/courses/:id/sections/:id', withCourse((_ctx, c, u, params) => {
   if (!requireEdit(c, u)) return problem(403, 'Dafür fehlt dir die Berechtigung.');
@@ -658,6 +726,204 @@ route('GET', '/courses/:id/sections/:id/materials/:id/link', withSection((_ctx, 
 }, false));
 
 // ---------- Verwaltung ----------
+// ---------- Kursbanner ----------
+const withBanner = (handler: (ctx: Ctx, c: StoredCourse, u: StoredUser) => Response) =>
+  withCourse((ctx, c, u) => {
+    if (!requireEdit(c, u)) return forbidden();
+    if (!versionOk(ctx, c.version)) return conflict();
+    return handler(ctx, c, u);
+  });
+route('PUT', '/courses/:id/banner', withBanner(({ body }, c, u) => {
+  const color = body.color === null || body.color === undefined ? null : String(body.color).toUpperCase();
+  if (color !== null && !(courseAccents as readonly string[]).includes(color)) return problem(400, 'Bitte eine Farbe aus der Auswahl nehmen.');
+  c.banner = { ...c.banner, color };
+  touch(c);
+  save();
+  return json(200, detail(c, u));
+}));
+route('POST', '/courses/:id/banner/image', withBanner((ctx, c, u) => {
+  if (!ctx.file) return problem(400, 'Bitte ein Bild auswählen.');
+  const error = bannerImageError(ctx.file.name, ctx.file.size);
+  if (error) return problem(400, error);
+  c.banner = { ...c.banner, imageUrl: ctx.file.url };
+  touch(c);
+  save();
+  return json(200, detail(c, u));
+}));
+route('DELETE', '/courses/:id/banner/image', withBanner((_ctx, c, u) => {
+  c.banner = { ...c.banner, imageUrl: null };
+  touch(c);
+  save();
+  return json(200, detail(c, u));
+}));
+
+// ---------- Quizze ----------
+type QuizCtx = { c: StoredCourse; s: StoredSection; q: StoredQuiz; u: StoredUser; manage: boolean };
+const withQuiz = (handler: (ctx: Ctx, x: QuizCtx, params: string[]) => Response) =>
+  withCourse((ctx, c, u, params) => {
+    const manage = rules.canManage(u.role, membership(c.id, u.id));
+    for (const s of c.sections) {
+      const q = s.quizzes.find((x) => x.id === params[1]);
+      if (q && rules.canSeeQuiz(manage, s.visible, q.visible)) return handler(ctx, { c, s, q, u, manage }, params);
+    }
+    return problem(404, 'Quiz nicht gefunden.');
+  });
+
+function quizDetail({ c, q, u, manage }: QuizCtx): QuizDetail {
+  const mine = q.submissions.find((x) => x.userId === u.id) ?? null;
+  const reveal = manage || !!mine;
+  return {
+    id: q.id, sectionId: q.sectionId, title: q.title, description: q.description, required: q.required, dueAt: q.dueAt, visible: q.visible, maxScore: maxScore(q),
+    questions: q.questions.map((x) => ({ ...x, sampleAnswer: reveal ? x.sampleAnswer : null, options: x.options.map((o) => ({ ...o, isCorrect: reveal ? o.isCorrect : null })) })),
+    canManage: manage, canSubmit: rules.canSubmitQuiz(manage, c.status, q.visible, q.dueAt, !!mine), hasSubmissions: manage && q.submissions.length > 0,
+    mySubmission: mine, version: q.version,
+  };
+}
+
+/** Eingaben prüfen wie im Backend; questions null = Fragen unverändert. */
+function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { error: Response } | { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: StoredQuestion[] | null } {
+  const title = String(body.title ?? '');
+  const titleError = quizTitleError(title);
+  if (titleError) return { error: problem(400, titleError) };
+  const description = String(body.description ?? '').trim();
+  if (description.length > limits.quizDescriptionMax) return { error: problem(400, `Die Beschreibung darf höchstens ${limits.quizDescriptionMax} Zeichen haben.`) };
+  const raw = body.questions as { kind: QuestionKind; prompt?: string; points?: number; options?: { text?: string; correct?: boolean }[]; sampleAnswer?: string | null }[] | null | undefined;
+  let questions: StoredQuestion[] | null = null;
+  if (raw === null || raw === undefined) {
+    if (requireQuestions) return { error: problem(400, 'Bitte mindestens eine Frage anlegen.') };
+  } else {
+    if (raw.length === 0) return { error: problem(400, 'Bitte mindestens eine Frage anlegen.') };
+    if (raw.length > limits.questionsMax) return { error: problem(400, `Höchstens ${limits.questionsMax} Fragen je Quiz.`) };
+    for (const [i, x] of raw.entries()) {
+      const options = (x.options ?? []).map((o) => ({ text: String(o.text ?? ''), correct: !!o.correct }));
+      const e = questionError(i + 1, x.kind, String(x.prompt ?? ''), x.points ?? 1, options);
+      if (e) return { error: problem(400, e) };
+    }
+    questions = raw.map((x) => ({
+      id: uid(), kind: x.kind, prompt: String(x.prompt).trim(), points: x.points ?? 1,
+      sampleAnswer: x.kind === 'Text' && x.sampleAnswer?.trim() ? x.sampleAnswer.trim() : null,
+      options: x.kind === 'Text' ? [] : (x.options ?? []).map((o) => ({ id: uid(), text: String(o.text).trim(), isCorrect: !!o.correct })),
+    }));
+  }
+  return { title: title.trim(), description, required: !!body.required, dueAt: (body.dueAt as string | null) ?? null, visible: body.visible !== false, questions };
+}
+
+route('POST', '/courses/:id/sections/:id/quizzes', withSection(({ body }, c, s, u) => {
+  const input = readQuiz(body, true);
+  if ('error' in input) return input.error;
+  const q: StoredQuiz = { ...input, questions: input.questions!, id: uid(), sectionId: s.id, position: Math.max(-1, ...s.quizzes.map((x) => x.position)) + 1, version: version(), submissions: [] };
+  s.quizzes.push(q);
+  touch(c);
+  save();
+  return json(201, quizDetail({ c, s, q, u, manage: true }));
+}));
+route('GET', '/courses/:id/quizzes/:id', withQuiz((_ctx, x) => json(200, quizDetail(x))));
+route('PUT', '/courses/:id/quizzes/:id', withQuiz((ctx, x) => {
+  if (!requireEdit(x.c, x.u)) return forbidden();
+  if (!versionOk(ctx, x.q.version)) return conflict();
+  const input = readQuiz(ctx.body, false);
+  if ('error' in input) return input.error;
+  if (input.questions && x.q.submissions.length > 0) return problem(400, 'Es gibt schon Abgaben. Fragen lassen sich nicht mehr ändern; Titel, Frist, Pflicht und Sichtbarkeit schon.');
+  Object.assign(x.q, { title: input.title, description: input.description, required: input.required, dueAt: input.dueAt, visible: input.visible, version: version() });
+  if (input.questions) x.q.questions = input.questions;
+  touch(x.c);
+  save();
+  return json(200, quizDetail(x));
+}));
+route('DELETE', '/courses/:id/quizzes/:id', withQuiz((_ctx, x) => {
+  if (!requireEdit(x.c, x.u)) return forbidden();
+  x.s.quizzes = x.s.quizzes.filter((q) => q !== x.q);
+  touch(x.c);
+  save();
+  return json(204);
+}));
+route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body }, x) => {
+  const { q, u } = x;
+  if (x.manage) return problem(400, 'Als Kursleitung kannst du das Quiz ansehen, aber nicht abgeben.');
+  if (q.submissions.some((s) => s.userId === u.id)) return problem(409, 'Du hast dieses Quiz schon abgegeben.');
+  if (rules.isOverdue(q.dueAt)) return problem(400, 'Die Frist ist abgelaufen. Eine Abgabe ist nicht mehr möglich.');
+  if (!rules.canSubmitQuiz(false, x.c.status, q.visible, q.dueAt, false)) return problem(400, 'Dieses Quiz nimmt gerade keine Abgaben an.');
+  const given = new Map(((body.answers as { questionId: string; optionIds?: string[]; text?: string }[] | undefined) ?? []).map((a) => [a.questionId, a]));
+  if ([...given.keys()].some((id) => !q.questions.some((qq) => qq.id === id))) return problem(400, 'Die Fragen haben sich geändert. Bitte das Quiz neu laden.');
+  const answers: Answer[] = [];
+  for (const question of q.questions) {
+    const a = given.get(question.id);
+    const selected = [...new Set(a?.optionIds ?? [])];
+    if (selected.some((o) => !question.options.some((opt) => opt.id === o))) return problem(400, 'Die Fragen haben sich geändert. Bitte das Quiz neu laden.');
+    if ((question.kind === 'SingleChoice' || question.kind === 'TrueFalse') && selected.length > 1) return problem(400, 'Bitte nur eine Antwort wählen.');
+    const text = question.kind === 'Text' ? (a?.text ?? '').trim() : '';
+    if (text.length > limits.answerTextMax) return problem(400, `Die Antwort darf höchstens ${limits.answerTextMax} Zeichen haben.`);
+    const points = question.kind === 'Text' ? (text ? null : 0) : autoScore(question.kind, question.points, question.options.filter((o) => o.isCorrect).map((o) => o.id), selected);
+    answers.push({ questionId: question.id, optionIds: selected, text: text || null, points });
+  }
+  const submission: Submission = {
+    id: uid(), userId: u.id, displayName: u.displayName, username: u.username, submittedAt: now(), gradedAt: null, maxScore: maxScore(q), answers,
+    score: answers.reduce((sum, a) => sum + (a.points ?? 0), 0), status: answers.some((a) => a.points === null) ? 'AwaitingReview' : 'Graded',
+  };
+  q.submissions.push(submission);
+  save();
+  return json(200, quizDetail(x));
+}));
+route('GET', '/courses/:id/quizzes/:id/submissions', withQuiz((_ctx, x) => {
+  if (!x.manage) return forbidden();
+  return json(200, [...x.q.submissions].sort((a, b) => a.status.localeCompare(b.status) || a.displayName.localeCompare(b.displayName)));
+}));
+route('PUT', '/courses/:id/quizzes/:id/submissions/:id/grades', withQuiz(({ body }, x, params) => {
+  if (!x.manage) return forbidden();
+  const sub = x.q.submissions.find((s) => s.id === params[2]);
+  if (!sub) return problem(404, 'Abgabe nicht gefunden.');
+  for (const g of (body.grades as { questionId: string; points: number }[] | undefined) ?? []) {
+    const question = x.q.questions.find((qq) => qq.id === g.questionId);
+    const answer = sub.answers.find((a) => a.questionId === g.questionId);
+    if (!question || !answer) return problem(400, 'Unbekannte Frage.');
+    if (question.kind !== 'Text') return problem(400, 'Auswahlfragen werden automatisch bewertet.');
+    if (!Number.isInteger(g.points) || g.points < 0 || g.points > question.points) return problem(400, `0 bis ${question.points} Punkte.`);
+    answer.points = g.points;
+  }
+  sub.score = sub.answers.reduce((sum, a) => sum + (a.points ?? 0), 0);
+  sub.status = sub.answers.some((a) => a.points === null) ? 'AwaitingReview' : 'Graded';
+  sub.gradedAt = now();
+  save();
+  return json(200, sub);
+}));
+
+// ---------- Teilnehmer-Vorschläge ----------
+route('GET', '/users/search', teacherOnly(({ query }) => {
+  const q = (query.get('q') ?? '').trim().toLowerCase().slice(0, 100);
+  if (!q) return json(200, []);
+  const starts = (x: StoredUser) => x.displayName.toLowerCase().startsWith(q) || x.username.startsWith(q);
+  const list = db().users
+    .filter((x) => !x.disabled && (x.username.includes(q) || x.displayName.toLowerCase().includes(q)))
+    .sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.displayName.localeCompare(b.displayName))
+    .slice(0, 10)
+    .map((x) => ({ id: x.id, username: x.username, displayName: x.displayName, role: x.role }));
+  return json(200, list);
+}));
+
+// ---------- Fehlerprotokoll ----------
+route('POST', '/client-errors', signedIn(({ body }, _p, u) => {
+  const entries = (body.entries as Partial<ClientErrorEntry>[] | undefined) ?? [];
+  if (entries.length === 0 || entries.length > 20) return problem(400, '1 bis 20 Einträge je Anfrage.');
+  const received = now();
+  for (const e of entries) {
+    db().clientErrors.unshift({
+      id: uid(), at: e.at ?? received, receivedAt: received, userId: u.id, userName: u.displayName, role: u.role,
+      source: ['render', 'unhandled', 'api', 'action'].includes(e.source ?? '') ? e.source! : 'unhandled', name: String(e.name ?? 'Error').slice(0, 100),
+      message: String(e.message ?? 'Unbekannter Fehler').slice(0, 500), stack: e.stack ?? null, componentStack: e.componentStack ?? null, fatal: !!e.fatal,
+      action: e.action ?? null, status: e.status ?? null, platform: String(body.platform ?? '') || null, appVersion: String(body.appVersion ?? '') || null,
+    });
+  }
+  db().clientErrors = db().clientErrors.slice(0, 2000);
+  save();
+  return json(204);
+}));
+route('GET', '/client-errors', adminOnly(({ query }) => json(200, db().clientErrors.slice(0, Math.min(1000, Math.max(1, Number(query.get('limit') ?? 200)))))));
+route('DELETE', '/client-errors', adminOnly(() => {
+  db().clientErrors = [];
+  save();
+  return json(204);
+}));
+
 route('GET', '/admin/users', adminOnly(({ query }) => {
   const search = (query.get('search') ?? '').trim().toLowerCase();
   const role = query.get('role');

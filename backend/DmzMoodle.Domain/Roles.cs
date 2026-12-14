@@ -24,13 +24,14 @@ public enum CourseStatus
 }
 
 /// <summary>
-/// Für wen ein Kurs gedacht ist (README, Abschnitt 5 „Kreise“): nur Eingeschriebene (Schlüssel oder
-/// Lehrkraft), die ganze Gemeinschaft, oder bestimmte Kreise.
+/// Für wen ein Kurs gedacht ist (README, Abschnitt 5 „Kreise“): nur Eingeschriebene (Kursschlüssel oder
+/// Lehrkraft) oder bestimmte Kreise. Eine Zielgruppe „ganze Gemeinschaft“ gibt es nicht (HG, 14.12.2026):
+/// wer nicht zum Kreis gehört, kommt nur mit dem Kursschlüssel hinein. Wert 1 war früher „Community“
+/// und bleibt frei, damit gespeicherte Werte eindeutig bleiben.
 /// </summary>
 public enum CourseAudience
 {
     Enrolled = 0,
-    Community = 1,
     Circles = 2,
 }
 

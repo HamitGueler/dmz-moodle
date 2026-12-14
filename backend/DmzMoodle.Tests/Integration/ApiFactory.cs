@@ -68,6 +68,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         return (client, token.User);
     }
 
+    /// <summary>Lehrkraft trägt eine Person als Teilnehmende ein (ohne Kreis gibt es nur Schlüssel oder Lehrkraft).</summary>
+    public static async Task EnrollAsync(HttpClient teacher, Guid courseId, string username) =>
+        (await teacher.PostAsJsonAsync($"/api/v1/courses/{courseId}/members", new AddMemberRequest(username, CourseRole.Student), Json.Options)).EnsureSuccessStatusCode();
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);

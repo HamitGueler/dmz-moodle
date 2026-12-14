@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { KeyRound, LogOut, Moon, UserRound, UsersRound } from 'lucide-react-native';
 import { ActionButton } from '../../../components/buttons';
-import { ConfirmDialog, useNotify } from '../../../components/feedback';
+import { ConfirmDialog } from '../../../components/feedback';
 import { SelectField } from '../../../components/fields';
 import { Banner, InfoRow, Panel, Screen, SectionHeader } from '../../../components/Layout';
 import { Icon } from '../../../components/ui/icon';
@@ -75,48 +75,27 @@ export default function ProfileScreen() {
   );
 }
 
-/** Eigenen Kreis wählen oder wechseln; jede neue Wahl muss eine Lehrkraft bestätigen. */
+/** Eigener Kreis, nur zur Ansicht: zuordnen und wechseln dürfen Lehrkräfte und Admins (Verwaltung). */
 function CirclePanel() {
   const user = useUser();
-  const { api, setUser } = useSession();
   const circles = useCircles();
-  const notify = useNotify();
-  const [busy, setBusy] = useState(false);
-  const choose = async (circleId: string) => {
-    setBusy(true);
-    try {
-      setUser(await api.chooseCircle(circleId || null));
-      notify('success', circleId ? 'Kreis gewählt' : 'Kreis entfernt', circleId ? 'Eine Lehrkraft bestätigt deine Wahl.' : undefined);
-    } catch (e) {
-      notify('error', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const name = circles.data?.find((c) => c.id === user.circleId)?.name;
   return (
     <>
       <SectionHeader title="Mein Kreis" />
-      <Panel className="p-5 gap-3">
+      <Panel className="p-4 gap-2">
         <HStack className="items-center gap-2">
           <Icon as={UsersRound} size="md" className="text-secondary-900" />
-          <Text bold className="flex-1 text-typography-900">Kreis</Text>
-          <Text size="sm" className={user.circleStatus === 'Confirmed' ? 'text-success-700' : 'text-typography-500'}>{circleStatusLabel[user.circleStatus]}</Text>
+          <Text bold className="flex-1 text-typography-900">{user.circleId ? (name ?? 'Kreis') : 'Kein Kreis'}</Text>
+          {!!user.circleId && (
+            <Text size="sm" className={user.circleStatus === 'Confirmed' ? 'text-success-700' : 'text-typography-500'}>{circleStatusLabel[user.circleStatus]}</Text>
+          )}
         </HStack>
-        {circles.isError ? (
-          <Banner tone="danger">{errorMessage(circles.error)}</Banner>
-        ) : (
-          <SelectField
-            label="Mein Kreis"
-            value={user.circleId ?? ''}
-            onChange={(v) => void (busy || choose(v))}
-            options={[
-              { value: '', label: 'Kein Kreis', description: 'Du siehst Kurse für alle und Kurse mit Schlüssel.' },
-              ...(circles.data ?? []).map((c) => ({ value: c.id, label: c.name, description: c.description || undefined })),
-            ]}
-          />
-        )}
+        {circles.isError && <Banner tone="danger">{errorMessage(circles.error)}</Banner>}
         <Text size="sm" className="text-typography-500">
-          Nach einem Wechsel siehst du die Kurse des neuen Kreises erst, wenn eine Lehrkraft dich bestätigt hat.
+          {user.circleStatus === 'Pending'
+            ? 'Eine Lehrkraft bestätigt deine Kreiswahl. Danach siehst du die Kurse deines Kreises.'
+            : 'Deinen Kreis ordnen Lehrkräfte und die Verwaltung zu. Für andere Kurse brauchst du den Kursschlüssel.'}
         </Text>
       </Panel>
     </>

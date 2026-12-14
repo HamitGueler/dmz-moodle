@@ -84,9 +84,8 @@ export function CourseCard({ course, onPress }: { course: CourseSummary; onPress
   );
 }
 
-/** Zielgruppe als kleines Etikett: „Für alle“ oder die Kreise; bei Schlüsselkursen nichts. */
+/** Zielgruppe als kleines Etikett: die Kreise; bei reinen Schlüsselkursen nichts. */
 export function AudienceTag({ course }: { course: Pick<CourseSummary, 'audience' | 'circles'> }) {
-  if (course.audience === 'Community') return <Tag label="Für alle" />;
   if (course.audience === 'Circles') return <Tag label={course.circles.map((c) => c.name).join(' · ') || 'Kreise'} />;
   return null;
 }

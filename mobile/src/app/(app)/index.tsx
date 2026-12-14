@@ -1,6 +1,6 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { ArrowRight, BookOpen, CalendarClock, Globe2, KeyRound, Plus, UsersRound } from 'lucide-react-native';
+import { ArrowRight, BookOpen, CalendarClock, KeyRound, Plus, UsersRound } from 'lucide-react-native';
 import { View } from 'react-native';
 import { ActionButton } from '../../components/buttons';
 import { CourseCard, CourseGrid } from '../../components/CourseCard';
@@ -19,12 +19,13 @@ import { useCircles, useCourses } from '../../data/queries';
 import type { CourseSummary } from '../../data/types';
 import { courseAccent, greeting, roleLabel } from '../../domain/format';
 import { canCreateCourse } from '../../domain/rules';
+import { groupCourses } from '../../domain/courseGroups';
 import { brand } from '../../theme';
 import { useColumns } from '../../theme/useColumns';
 
 /**
- * Startseite. Schüler: „Weiter lernen“, Kurse des eigenen Kreises, Kurse für alle und Kurse mit
- * Schlüssel, dazu „Kurs beitreten“. Lehrkräfte und Admins: eigene Kurse und „Neuer Kurs“.
+ * Startseite. Schüler: „Weiter lernen“, „Mein Kreis“ und „Weitere Kurse“ (per Schlüssel), dazu
+ * „Kurs beitreten“. Lehrkräfte und Admins: eigene Kurse und „Neuer Kurs“.
  */
 export default function HomeScreen() {
   const user = useUser();
@@ -55,8 +56,8 @@ export default function HomeScreen() {
         </Banner>
       )}
       {!teacher && user.circleStatus === 'None' && (
-        <Banner tone="info" title="Wähle deinen Kreis">
-          Im Profil kannst du angeben, zu welchem Kreis du gehörst. Danach siehst du die Kurse deines Kreises.
+        <Banner tone="info" title="Noch kein Kreis">
+          Eine Lehrkraft ordnet dich deinem Kreis zu. Danach siehst du hier die Kurse deines Kreises.
         </Banner>
       )}
       {!teacher && user.circleStatus === 'Pending' && (
@@ -83,7 +84,7 @@ export default function HomeScreen() {
               title="Kurse, die ich leite"
               courses={mine}
               onOpen={(id) => router.push(`/kurse/${id}`)}
-              onAll={() => router.push('/kurse')}
+              onAll={() => router.push('/kurse?ansicht=leite')}
               empty={<EmptyState icon={BookOpen} title="Noch keine Kurse" text="Lege deinen ersten Kurs an. Er startet als Entwurf und ist erst nach dem Veröffentlichen sichtbar." />}
             />
           )}
@@ -91,6 +92,7 @@ export default function HomeScreen() {
             courses={teacher ? active.filter((c) => c.myRole !== 'Teacher') : active}
             circleName={user.circleStatus === 'Confirmed' ? circleName : undefined}
             onOpen={(id) => router.push(`/kurse/${id}`)}
+            onAll={(view) => router.push(`/kurse?ansicht=${view}`)}
             quiet={teacher}
           />
 
@@ -157,27 +159,27 @@ function CourseSection({ title, courses, onOpen, onAll, empty }: { title: string
   );
 }
 
-/** Schüler: Kurse nach Herkunft getrennt (eigener Kreis, ganze Gemeinschaft, per Schlüssel). */
-/** quiet: für Lehrkräfte ohne Leer-Hinweise, weil das Lernen dort Nebensache ist. */
-function StudentSections({ courses, circleName, onOpen, quiet }: { courses: CourseSummary[]; circleName?: string; onOpen: (id: string) => void; quiet?: boolean }) {
-  const circle = courses.filter((c) => c.audience === 'Circles');
-  const community = courses.filter((c) => c.audience === 'Community');
-  const enrolled = courses.filter((c) => c.audience === 'Enrolled');
+/**
+ * Kurse, an denen man teilnimmt: „Mein Kreis“ (Kurse des bestätigten eigenen Kreises) und „Weitere
+ * Kurse“ (per Kursschlüssel oder eingetragen). quiet: für Lehrkräfte ohne Leer-Hinweise.
+ */
+function StudentSections({ courses, circleName, onOpen, onAll, quiet }: { courses: CourseSummary[]; circleName?: string; onOpen: (id: string) => void; onAll: (view: 'kreis' | 'weitere') => void; quiet?: boolean }) {
+  const user = useUser();
+  const groups = groupCourses(courses, user);
+  const circleTitle = circleName ? `Mein Kreis: ${circleName}` : 'Mein Kreis';
   if (quiet)
     return (
       <>
-        <CourseSection title={circleName ? `Mein Kreis: ${circleName}` : 'Mein Kreis'} courses={circle} onOpen={onOpen} />
-        <CourseSection title="Für alle" courses={community} onOpen={onOpen} />
-        <CourseSection title="Ich nehme teil" courses={enrolled} onOpen={onOpen} />
+        <CourseSection title={circleTitle} courses={groups.kreis} onOpen={onOpen} onAll={() => onAll('kreis')} />
+        <CourseSection title="Weitere Kurse" courses={groups.weitere} onOpen={onOpen} onAll={() => onAll('weitere')} />
       </>
     );
   if (courses.length === 0)
     return <EmptyState icon={BookOpen} title="Noch keine Kurse" text="Sobald dein Kreis bestätigt ist, erscheinen hier seine Kurse. Für andere Kurse gib den Kursschlüssel deiner Lehrkraft ein." />;
   return (
     <>
-      <CourseSection title={circleName ? `Mein Kreis: ${circleName}` : 'Mein Kreis'} courses={circle} onOpen={onOpen} empty={circleName ? <EmptyHint icon={UsersRound} text="Für deinen Kreis gibt es gerade keine Kurse." /> : undefined} />
-      <CourseSection title="Für alle" courses={community} onOpen={onOpen} empty={<EmptyHint icon={Globe2} text="Gerade gibt es keine Kurse für die ganze Gemeinschaft." />} />
-      <CourseSection title="Mit Kursschlüssel" courses={enrolled} onOpen={onOpen} />
+      <CourseSection title={circleTitle} courses={groups.kreis} onOpen={onOpen} onAll={() => onAll('kreis')} empty={circleName ? <EmptyHint icon={UsersRound} text="Für deinen Kreis gibt es gerade keine Kurse." /> : undefined} />
+      <CourseSection title="Weitere Kurse" courses={groups.weitere} onOpen={onOpen} onAll={() => onAll('weitere')} empty={<EmptyHint icon={KeyRound} text="Mit einem Kursschlüssel trittst du weiteren Kursen bei." />} />
     </>
   );
 }

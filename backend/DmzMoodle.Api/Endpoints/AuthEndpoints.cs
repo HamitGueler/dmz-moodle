@@ -9,7 +9,6 @@ namespace DmzMoodle.Api.Endpoints;
 
 public sealed record LoginRequest(string? Username, string? Password);
 public sealed record RegisterRequest(string? Username, string? DisplayName, string? Password, string? CommunityCode, Guid? CircleId = null);
-public sealed record ChooseCircleRequest(Guid? CircleId);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 public sealed record UpdateProfileRequest(string? DisplayName);
 public sealed record UserDto(Guid Id, string Username, string DisplayName, UserRole Role, bool Disabled, bool MustChangePassword, DateTimeOffset CreatedAt, Guid? CircleId, CircleStatus CircleStatus)
@@ -103,20 +102,8 @@ public static class AuthEndpoints
             return Results.Ok(UserDto.From(user));
         });
 
-        // Eigenen Kreis wählen oder wechseln: wird wieder „ausstehend“, bis Lehrkraft oder Admin bestätigt.
-        me.MapPut("/circle", async (ChooseCircleRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct) =>
-        {
-            var current = CurrentUser.From(http.User);
-            var user = await db.Users.FirstAsync(u => u.Id == current.Id, ct);
-            if (req.CircleId == user.CircleId) return Results.Ok(UserDto.From(user));
-            if (req.CircleId is { } circleId && !await db.Circles.AnyAsync(c => c.Id == circleId, ct))
-                return Problems.BadRequest("Diesen Kreis gibt es nicht (mehr). Bitte neu auswählen.");
-            user.CircleId = req.CircleId;
-            user.CircleStatus = req.CircleId is null ? CircleStatus.None : CircleStatus.Pending;
-            Audit.Add(db, time, user.Id, "user.circle-requested", "user", user.Id, req.CircleId?.ToString());
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(UserDto.From(user));
-        });
+        // Den eigenen Kreis wählt man nur bei der Registrierung; danach ändern ihn Lehrkräfte und Admins
+        // (README, Abschnitt 5 „Kreise“). Darum gibt es kein PUT /me/circle.
 
         me.MapPut("/password", async (ChangePasswordRequest req, HttpContext http, AppDbContext db, IPasswordHasher<User> hasher, TokenService tokens, TimeProvider time, CancellationToken ct) =>
         {

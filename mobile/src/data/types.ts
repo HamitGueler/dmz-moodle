@@ -6,7 +6,7 @@ export type UserRole = 'Student' | 'Teacher' | 'Admin';
 export type CourseRole = 'Student' | 'Teacher';
 export type CourseStatus = 'Draft' | 'Published' | 'Archived';
 /** Wer einen Kurs ohne Schlüssel sieht: nur Eingeschriebene, die ganze Gemeinschaft oder bestimmte Kreise. */
-export type CourseAudience = 'Enrolled' | 'Community' | 'Circles';
+export type CourseAudience = 'Enrolled' | 'Circles';
 export type CircleStatus = 'None' | 'Pending' | 'Confirmed';
 export type MaterialKind = 'Text' | 'Link' | 'File';
 

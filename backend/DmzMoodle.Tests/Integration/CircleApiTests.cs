@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Net;
 using System.Net.Http.Json;
 using DmzMoodle.Api.Endpoints;
@@ -81,28 +82,28 @@ public class CircleApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.DoesNotContain(course.Id, await VisibleCourseIdsAsync(other));
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/courses/{course.Id}")).StatusCode);
 
-        // Kreis selbst wechseln: wieder ausstehend, Zugang weg.
-        (await member.PutAsJsonAsync("/api/v1/me/circle", new ChooseCircleRequest(sisters.Id))).EnsureSuccessStatusCode();
-        Assert.DoesNotContain(course.Id, await VisibleCourseIdsAsync(member));
+        // Den eigenen Kreis ändert niemand selbst: dafür gibt es keinen Endpunkt mehr.
+        Assert.Equal(HttpStatusCode.NotFound, (await member.PutAsJsonAsync("/api/v1/me/circle", new { circleId = sisters.Id })).StatusCode);
     }
 
     [Fact]
-    public async Task Gemeinschaftskurs_sehen_alle_aber_erst_wenn_veroeffentlicht()
+    public async Task Kurs_ohne_Kreis_nur_mit_Schluessel_und_unbekannte_Zielgruppe_abgelehnt()
     {
         var teacher = await factory.LoginAsync("lehrer");
-        var course = await CreateCourseAsync(teacher, "Tajwid für alle", CourseAudience.Community);
-        var (student, _) = await factory.RegisterStudentAsync("gemeinschaft.test");
-        Assert.DoesNotContain(course.Id, await VisibleCourseIdsAsync(student));
-
+        var course = await CreateCourseAsync(teacher, "Tajwid mit Schlüssel", CourseAudience.Enrolled);
         await PublishAsync(teacher, course.Id);
-        Assert.Contains(course.Id, await VisibleCourseIdsAsync(student));
-        var summary = (await student.GetFromJsonAsync<PagedResult<CourseSummaryDto>>("/api/v1/courses?pageSize=100", Json.Options))!.Items.Single(c => c.Id == course.Id);
-        Assert.Equal(CourseAudience.Community, summary.Audience);
-        Assert.Null(summary.MyRole);
+        var (student, _) = await factory.RegisterStudentAsync("ohne.kreis.test");
+        Assert.DoesNotContain(course.Id, await VisibleCourseIdsAsync(student));
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync($"/api/v1/courses/{course.Id}")).StatusCode);
 
-        // Ohne Mitgliedschaft keine Bearbeitung.
-        var edit = await student.PutAsJsonAsync($"/api/v1/courses/{course.Id}", new CourseRequest("Übernommen", null));
-        Assert.Equal(HttpStatusCode.Forbidden, edit.StatusCode);
+        var key = await teacher.PostAsync($"/api/v1/courses/{course.Id}/enrollment-key", null);
+        var code = (await key.Content.ReadFromJsonAsync<EnrollmentKeyDto>(Json.Options))!.EnrollmentKey!;
+        (await student.PostAsJsonAsync("/api/v1/enrollments", new EnrollRequest(code), Json.Options)).EnsureSuccessStatusCode();
+        Assert.Contains(course.Id, await VisibleCourseIdsAsync(student));
+
+        // Früherer Wert „Community“ (1) wird nicht mehr angenommen.
+        var legacy = await teacher.PostAsJsonAsync("/api/v1/courses", new { title = "Für alle", audience = 1 });
+        Assert.Equal(HttpStatusCode.BadRequest, legacy.StatusCode);
     }
 
     [Fact]
@@ -149,6 +150,22 @@ public class CircleApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(0, copy.StudentCount);
         Assert.Null(copy.EnrollmentKey);
         Assert.Equal("Einleitung", Assert.Single(copy.Sections[0].Materials).Title);
+
+        // Kopie und Original sind unabhängig: Änderungen an der Kopie (z. B. für den Schwesternkreis)
+        // ändern den Kurs des Brüderkreises nicht.
+        var copiedMaterial = Assert.Single(copy.Sections[0].Materials);
+        var editMaterial = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/courses/{copy.Id}/sections/{copy.Sections[0].Id}/materials/{copiedMaterial.Id}")
+        { Content = JsonContent.Create(new MaterialRequest(MaterialKind.Text, "Einleitung Schwestern", "Neu", null), options: Json.Options) };
+        editMaterial.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(copiedMaterial.Version));
+        (await teacher.SendAsync(editMaterial)).EnsureSuccessStatusCode();
+        var editSection = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/courses/{copy.Id}/sections/{copy.Sections[0].Id}")
+        { Content = JsonContent.Create(new SectionRequest("Nur in der Kopie", null, null), options: Json.Options) };
+        editSection.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(copy.Sections[0].Version));
+        (await teacher.SendAsync(editSection)).EnsureSuccessStatusCode();
+        var original = (await teacher.GetFromJsonAsync<CourseDetailDto>($"/api/v1/courses/{source.Id}", Json.Options))!;
+        Assert.Equal(source.Sections[0].Title, original.Sections[0].Title);
+        Assert.Equal("Einleitung", Assert.Single(original.Sections[0].Materials).Title);
+        Assert.Equal(brothers.Id, Assert.Single(original.Circles).Id);
 
         var student = await factory.LoginAsync("schueler");
         Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsJsonAsync($"/api/v1/courses/{source.Id}/copy", new CopyCourseRequest(null), Json.Options)).StatusCode);

@@ -48,7 +48,7 @@ describe('Kursregeln', () => {
 
   it.each([
     ['Enrolled', 'Confirmed', true, false],
-    ['Community', 'None', false, true],
+    ['Enrolled', 'None', false, false],
     ['Circles', 'Confirmed', true, true],
     ['Circles', 'Pending', true, false],
     ['Circles', 'Confirmed', false, false],

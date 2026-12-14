@@ -45,7 +45,7 @@ type Membership = { courseId: string; userId: string; role: CourseRole; joinedAt
 type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v3';
+const STORAGE_KEY = 'dmz-moodle-vorschau-v4';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -100,7 +100,7 @@ function seed(): State {
     ], [makharidschQuiz]),
     section('Woche 2: Nun Sakina und Tanwin', 'Izhar, Idgham, Iqlab und Ikhfa.', 2),
     section('Woche 3: Madd', 'Natürliche und abgeleitete Dehnungen.', 3, false),
-  ], 'K7QM4XPA', 'Community');
+  ], 'K7QM4XPA', 'Circles', [brothers, youngBrothers, sisters]);
   const sira = course('Sira – Leben des Propheten ﷺ', 'Chronologischer Überblick über das Leben des Propheten Muhammad ﷺ, von Mekka bis Medina.', 'Published', [
     section('Allgemeines', '', 0),
     section('Mekkanische Zeit', 'Kindheit, Offenbarung und erste Gemeinde.', 1),
@@ -260,7 +260,7 @@ function summary(c: StoredCourse, u: StoredUser): CourseSummary {
 function audienceOf(body: Record<string, unknown>, fallback: { audience: CourseAudience; circleIds: string[] }): { error: Response } | { audience: CourseAudience; circleIds: string[] } {
   if (body.audience === undefined || body.audience === null) return fallback;
   const audience = body.audience as CourseAudience;
-  if (!['Enrolled', 'Community', 'Circles'].includes(audience)) return { error: problem(400, 'Unbekannte Zielgruppe.') };
+  if (!['Enrolled', 'Circles'].includes(audience)) return { error: problem(400, 'Unbekannte Zielgruppe.') };
   if (audience !== 'Circles') return { audience, circleIds: [] };
   const ids = [...new Set((body.circleIds as string[] | undefined) ?? [])];
   if (ids.length === 0) return { error: problem(400, 'Bitte mindestens einen Kreis auswählen.') };
@@ -338,15 +338,7 @@ route('PUT', '/me/password', signedIn(({ body }, _p, u) => {
   return json(200, tokenFor(u));
 }));
 
-route('PUT', '/me/circle', signedIn(({ body }, _p, u) => {
-  const circleId = (body.circleId as string | null | undefined) ?? null;
-  if (circleId === u.circleId) return json(200, publicUser(u));
-  if (circleId && !db().circles.some((x) => x.id === circleId)) return problem(400, 'Diesen Kreis gibt es nicht (mehr). Bitte neu auswählen.');
-  u.circleId = circleId;
-  u.circleStatus = circleId ? 'Pending' : 'None';
-  save();
-  return json(200, publicUser(u));
-}));
+// Kein PUT /me/circle: den eigenen Kreis ordnen Lehrkräfte und Admins zu (wie im Backend).
 
 // ---------- Kreise ----------
 const sortedCircles = () => [...db().circles].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));

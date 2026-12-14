@@ -1,11 +1,10 @@
 import React, { useDeferredValue, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { BookOpen, KeyRound, Plus, Search, SearchX } from 'lucide-react-native';
 import { ActionButton } from '../../../components/buttons';
-import { Chips } from '../../../components/Chips';
+import { Chips, Segmented } from '../../../components/Chips';
 import { CourseCard, CourseGrid } from '../../../components/CourseCard';
 import { EmptyState, Screen } from '../../../components/Layout';
-import { SelectField } from '../../../components/fields';
 import { ErrorState, LoadingList } from '../../../components/states';
 import { FadeIn } from '../../../components/motion';
 import { HStack } from '../../../components/ui/hstack';
@@ -16,12 +15,19 @@ import { useCourses } from '../../../data/queries';
 import type { CourseStatus } from '../../../data/types';
 import { plural } from '../../../domain/format';
 import { canCreateCourse } from '../../../domain/rules';
+import { type CourseGroup, courseGroupLabel, groupCourses } from '../../../domain/courseGroups';
 import { useColumns } from '../../../theme/useColumns';
 import { useIsWide } from '../../../theme/useLayout';
 
 type Filter = 'all' | CourseStatus;
+type View = CourseGroup | 'alle';
+const isView = (v: unknown): v is View => v === 'leite' || v === 'kreis' || v === 'weitere' || v === 'alle';
 
-/** Kursübersicht mit Suche, Statusfilter (Lehrkräfte) und für Admins „Alle Kurse“. */
+/**
+ * Kursübersicht: Reiter „Ich leite“ (Lehrkräfte), „Mein Kreis“ und „Weitere Kurse“ (README, Abschnitt 3
+ * „Navigation“), dazu Suche und Statusfilter. Der Reiter steht in der Adresse (/kurse?ansicht=kreis),
+ * damit Zurück, Neuladen und Links ihn behalten. Admins haben zusätzlich „Alle Kurse“.
+ */
 export default function CoursesScreen() {
   const user = useUser();
   const router = useRouter();
@@ -30,11 +36,20 @@ export default function CoursesScreen() {
   const teacher = canCreateCourse(user.role);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const [scope, setScope] = useState<'mine' | 'all'>('mine');
+  const params = useLocalSearchParams<{ ansicht?: string }>();
+  const view: View = isView(params.ansicht) ? params.ansicht : teacher ? 'leite' : 'kreis';
   const deferredSearch = useDeferredValue(search.trim());
-  const courses = useCourses({ search: deferredSearch || undefined, status: filter === 'all' ? undefined : filter, scope });
-  const items = courses.data?.items ?? [];
+  const courses = useCourses({ search: deferredSearch || undefined, status: filter === 'all' ? undefined : filter, scope: view === 'alle' ? 'all' : 'mine' });
+  const all = courses.data?.items ?? [];
+  const groups = groupCourses(all, user);
+  const items = view === 'alle' ? all : groups[view];
   const filtered = deferredSearch !== '' || filter !== 'all';
+  const views: { value: View; label: string }[] = [
+    ...(teacher ? [{ value: 'leite' as const, label: `${courseGroupLabel.leite} (${groups.leite.length})` }] : []),
+    { value: 'kreis', label: `${courseGroupLabel.kreis} (${groups.kreis.length})` },
+    { value: 'weitere', label: `${courseGroupLabel.weitere} (${groups.weitere.length})` },
+    ...(user.role === 'Admin' ? [{ value: 'alle' as const, label: 'Alle Kurse' }] : []),
+  ];
 
   const filters: { value: Filter; label: string }[] = teacher
     ? [{ value: 'all', label: 'Alle' }, { value: 'Published', label: 'Veröffentlicht' }, { value: 'Draft', label: 'Entwürfe' }, { value: 'Archived', label: 'Archiv' }]
@@ -61,21 +76,8 @@ export default function CoursesScreen() {
           </InputSlot>
           <InputField value={search} onChangeText={setSearch} placeholder="Kurse durchsuchen" accessibilityLabel="Kurse durchsuchen" className="text-base" autoCorrect={false} />
         </Input>
-        {user.role === 'Admin' && (
-          <HStack style={{ minWidth: 200 }}>
-            <SelectField
-              inline
-              label="Ansicht"
-              value={scope}
-              onChange={setScope}
-              options={[
-                { value: 'mine', label: 'Meine Kurse' },
-                { value: 'all', label: 'Alle Kurse' },
-              ]}
-            />
-          </HStack>
-        )}
       </HStack>
+      <Segmented options={views} value={view} onChange={(v) => router.setParams({ ansicht: v })} />
       <Chips label="Status filtern" options={filters} value={filter} onChange={setFilter} />
 
       {courses.isPending ? (
@@ -85,6 +87,25 @@ export default function CoursesScreen() {
       ) : items.length === 0 ? (
         filtered ? (
           <EmptyState icon={SearchX} title="Keine Treffer" text="Passe Suche oder Filter an." />
+        ) : view === 'kreis' ? (
+          <EmptyState
+            icon={BookOpen}
+            title={user.circleStatus === 'Confirmed' ? 'Keine Kurse in deinem Kreis' : user.circleStatus === 'Pending' ? 'Kreis wartet auf Bestätigung' : 'Noch kein Kreis'}
+            text={
+              user.circleStatus === 'Confirmed'
+                ? 'Sobald eine Lehrkraft einen Kurs für deinen Kreis veröffentlicht, erscheint er hier.'
+                : user.circleStatus === 'Pending'
+                  ? 'Sobald eine Lehrkraft dich bestätigt, erscheinen hier die Kurse deines Kreises.'
+                  : 'Eine Lehrkraft ordnet dich deinem Kreis zu. Für andere Kurse brauchst du den Kursschlüssel.'
+            }
+          />
+        ) : view === 'weitere' ? (
+          <EmptyState
+            icon={KeyRound}
+            title="Keine weiteren Kurse"
+            text="Hier stehen Kurse, denen du mit einem Kursschlüssel beigetreten bist."
+            action={<ActionButton label="Kurs beitreten" icon={KeyRound} onPress={() => router.push('/kurse/beitreten')} />}
+          />
         ) : (
           <EmptyState
             icon={BookOpen}

@@ -66,7 +66,7 @@ public class CourseAccessTests
 
     [Theory]
     [InlineData(CourseAudience.Enrolled, CircleStatus.Confirmed, true, false)]
-    [InlineData(CourseAudience.Community, CircleStatus.None, false, true)]
+    [InlineData(CourseAudience.Enrolled, CircleStatus.None, false, false)]
     [InlineData(CourseAudience.Circles, CircleStatus.Confirmed, true, true)]
     [InlineData(CourseAudience.Circles, CircleStatus.Pending, true, false)]
     [InlineData(CourseAudience.Circles, CircleStatus.Confirmed, false, false)]

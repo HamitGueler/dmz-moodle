@@ -14,7 +14,7 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     private async Task<Setup> CourseAsync(bool publish = true)
     {
         var teacher = await factory.LoginAsync("lehrer");
-        var created = await teacher.PostAsJsonAsync("/api/v1/courses", new CourseRequest("Quizkurs " + Guid.NewGuid().ToString("N")[..6], null, CourseAudience.Community), Json.Options);
+        var created = await teacher.PostAsJsonAsync("/api/v1/courses", new CourseRequest("Quizkurs " + Guid.NewGuid().ToString("N")[..6], null, CourseAudience.Enrolled), Json.Options);
         var course = (await created.Content.ReadFromJsonAsync<CourseDetailDto>(Json.Options))!;
         if (publish) (await teacher.PostAsJsonAsync($"/api/v1/courses/{course.Id}/status", new StatusRequest(CourseStatus.Published), Json.Options)).EnsureSuccessStatusCode();
         return new Setup(teacher, course.Id, course.Sections[0].Id);
@@ -45,7 +45,8 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var quiz = await CreateAsync(s, Sample());
         Assert.Equal(8, quiz.MaxScore);
 
-        var (student, _) = await factory.RegisterStudentAsync("quiz" + Guid.NewGuid().ToString("N")[..6]);
+        var (student, studentUser) = await factory.RegisterStudentAsync("quiz" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, studentUser.Username);
         var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!;
         Assert.True(view.CanSubmit);
         Assert.All(view.Questions.SelectMany(q => q.Options), o => Assert.Null(o.IsCorrect));
@@ -100,7 +101,8 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var s = await CourseAsync();
         var overdue = await CreateAsync(s, Sample(DateTimeOffset.UtcNow.AddHours(-1)));
-        var (student, _) = await factory.RegisterStudentAsync("frist" + Guid.NewGuid().ToString("N")[..6]);
+        var (student, studentUser) = await factory.RegisterStudentAsync("frist" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, studentUser.Username);
         var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, overdue.Id), Json.Options))!;
         Assert.False(view.CanSubmit);
         var late = await student.PostAsJsonAsync($"{Url(s, overdue.Id)}/submissions", new SubmitRequest([]), Json.Options);
@@ -126,6 +128,7 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Contains("Frage 1", await res.Content.ReadAsStringAsync());
 
         var student = await factory.LoginAsync("schueler");
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, "schueler");
         var denied = await student.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes", Sample(), Json.Options);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
@@ -135,7 +138,8 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var s = await CourseAsync();
         var quiz = await CreateAsync(s, Sample());
-        var (student, _) = await factory.RegisterStudentAsync("fest" + Guid.NewGuid().ToString("N")[..6]);
+        var (student, studentUser) = await factory.RegisterStudentAsync("fest" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, studentUser.Username);
         (await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([]), Json.Options)).EnsureSuccessStatusCode();
 
         HttpRequestMessage Put(QuizRequest body, string version)
@@ -162,7 +166,8 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var s = await CourseAsync();
         var quiz = await CreateAsync(s, Sample());
-        var (student, _) = await factory.RegisterStudentAsync("kopie" + Guid.NewGuid().ToString("N")[..6]);
+        var (student, studentUser) = await factory.RegisterStudentAsync("kopie" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, studentUser.Username);
         (await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([]), Json.Options)).EnsureSuccessStatusCode();
 
         var copy = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/copy", new CopyCourseRequest(null), Json.Options);

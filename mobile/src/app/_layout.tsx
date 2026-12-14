@@ -64,16 +64,17 @@ export default function RootLayout() {
     <ErrorBoundary>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <AppearanceProvider>
-            {(appearance) => (
-              <GluestackUIProvider mode={appearance}>
-                <StatusBar style="auto" />
-                <SessionProvider>
+          {/* Session außen: Dialoge rendern im Portal des UI-Providers und brauchen die Sitzung auch. */}
+          <SessionProvider>
+            <AppearanceProvider>
+              {(appearance) => (
+                <GluestackUIProvider mode={appearance}>
+                  <StatusBar style="auto" />
                   <RootNavigator />
-                </SessionProvider>
-              </GluestackUIProvider>
-            )}
-          </AppearanceProvider>
+                </GluestackUIProvider>
+              )}
+            </AppearanceProvider>
+          </SessionProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
     </ErrorBoundary>

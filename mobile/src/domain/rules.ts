@@ -11,9 +11,9 @@ export const canCreateCourse = (role: UserRole) => role === 'Teacher' || role ==
 export const canView = (role: UserRole, membership: CourseRole | null, status: CourseStatus, reachesUser = false) =>
   role === 'Admin' || membership === 'Teacher' || (membership === 'Student' && status !== 'Draft') || (reachesUser && status === 'Published');
 
-/** Gemeinschaftskurse erreichen alle, Kreiskurse nur bestätigte Mitglieder eines der Kreise. */
+/** Nur Kreiskurse erreichen Konten ohne Schlüssel, und nur bestätigte Mitglieder eines der Kreise. */
 export const reaches = (audience: CourseAudience, circleStatus: CircleStatus, userCircleIsCourseCircle: boolean) =>
-  audience === 'Community' || (audience === 'Circles' && circleStatus === 'Confirmed' && userCircleIsCourseCircle);
+  audience === 'Circles' && circleStatus === 'Confirmed' && userCircleIsCourseCircle;
 
 export const canManageCircles = (role: UserRole) => role === 'Admin';
 export const canAssignCircles = (role: UserRole) => role === 'Teacher' || role === 'Admin';

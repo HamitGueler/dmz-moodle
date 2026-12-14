@@ -44,7 +44,8 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Konten und Rollen Admin, Lehrkraft, Schüler·in; Registrierung mit Gemeinschaftscode | ✅ |
 | Kurse anlegen, bearbeiten, veröffentlichen, archivieren, löschen; Abschnitte (Themen/Wochen) | ✅ |
 | Einschreibung per Kursschlüssel oder durch die Lehrkraft (mit Namensvorschlägen); Kurs verlassen; „Kurs beitreten“ für alle Rollen | ✅ (Link folgt) |
-| Kreise (z. B. Brüderkreis, Schwesternkreis) und Zielgruppe je Kurs: nur Kursschlüssel, ganze Gemeinschaft oder bestimmte Kreise | ✅ |
+| Kreise (z. B. Brüderkreis, Schwesternkreis); ein Kurs gehört zu keinem, einem oder mehreren Kreisen; Zugang nur über den Kreis oder den Kursschlüssel | ✅ |
+| Kursliste und Startseite getrennt nach „Ich leite“, „Mein Kreis“ und „Weitere Kurse“ | ✅ |
 | Kurs kopieren (z. B. gleicher Kurs für mehrere Kreise), mit Material und Quizzen ohne Abgaben | ✅ |
 | Kursbanner: Farbe aus der Palette oder eigenes Bild | ✅ |
 | Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
@@ -104,7 +105,7 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
 | --- | --- |
 | **Admin** | alles; Konten anlegen, Rollen ändern, sperren, Passwort zurücksetzen; Gemeinschaftscode ändern |
 | **Lehrkraft** | Kurse anlegen; eigene Kurse verwalten (Kursrolle Lehrkraft); Kreismitglieder zuordnen und bestätigen; selbst anderen Kursen beitreten (Lehrende lernen auch) |
-| **Schüler·in** | eingeschriebenen, nicht im Entwurf befindlichen Kursen folgen; Kurse des eigenen Kreises und für alle sehen; per Schlüssel beitreten |
+| **Schüler·in** | eingeschriebenen, nicht im Entwurf befindlichen Kursen folgen; Kurse des eigenen Kreises sehen; andere Kurse nur per Kursschlüssel; den eigenen Kreis nicht selbst ändern |
 
 Zusätzlich hat jedes Mitglied eines Kurses eine **Kursrolle** (Lehrkraft oder Teilnehmende·r).
 Wer einen Kurs anlegt, ist dort Lehrkraft. Schüler·innen können keine Kursrolle Lehrkraft haben.
@@ -155,10 +156,17 @@ im verbundenen Modus entscheidet nur das Backend):
   Teilnehmenden herabgestuft werden, auch nicht über einen Rollenwechsel in der Verwaltung.
 - **Austreten** geht immer, auch wenn der Kurs inzwischen wieder ein Entwurf ist.
 - **Abschnitte:** unsichtbare Abschnitte sehen nur Verwaltende.
-- **Kreise:** Admins legen Kreise an. Ein Konto ist in höchstens einem Kreis. Wer seinen Kreis selbst
-  wählt (Registrierung, Profil), ist „wartet auf Bestätigung“, bis eine Lehrkraft oder ein Admin
-  bestätigt. Gemeinschaftskurse sehen alle; Kreiskurse nur bestätigte Mitglieder eines der Kreise
-  (jeweils nur veröffentlicht, ohne Schlüssel).
+- **Kreise:** Admins legen Kreise an. Ein Konto ist in höchstens einem Kreis. Den Kreis wählt man nur
+  bei der Registrierung („wartet auf Bestätigung“, bis eine Lehrkraft oder ein Admin bestätigt);
+  danach ordnen ihn nur Lehrkräfte und Admins zu oder ändern ihn (kein Wechsel im Profil).
+- **Zugang zu Kursen (HG, 14.12.2026):** in einen Kurs kommt man nur über seinen Kreis oder mit dem
+  Kursschlüssel (oder wenn die Lehrkraft einen einträgt). Eine Zielgruppe „ganze Gemeinschaft“ gibt es
+  nicht. Ein Kurs kann mehreren Kreisen gehören (z. B. Tajwid für Brüder und Schwestern); bestätigte
+  Mitglieder dieser Kreise sehen ihn nach dem Veröffentlichen ohne Schlüssel. Ohne Kreis ist er ein
+  reiner Schlüsselkurs.
+- **Kopien sind unabhängig:** eine Kopie (z. B. derselbe Kurs für den Schwesternkreis 2) hat eigene
+  Abschnitte, Materialien, Dateien und Quizze. Änderungen an der Kopie ändern das Original nicht und
+  umgekehrt (Test `Kurs_kopieren_ergibt_Entwurf_mit_Inhalten_fuer_anderen_Kreis`).
 - **Kurs kopieren:** nur, wer den Kurs verwaltet und Kurse anlegen darf; die Kopie ist ein Entwurf ohne
   Teilnehmende und Schlüssel, mit Abschnitten, Material, Dateien, Banner und Quizzen (ohne Abgaben).
 - **Kursbanner:** ändern darf, wer Inhalte bearbeiten darf; Farben nur aus der Palette (alle mit weißer
@@ -227,7 +235,7 @@ Health: `/health/live`, `/health/ready` (mit Datenbank).
 | Kurse | `GET/POST /courses`, `GET/PUT/DELETE /courses/{id}`, `POST /courses/{id}/status` |
 | Einschreibung | `POST/DELETE /courses/{id}/enrollment-key`, `GET/POST /courses/{id}/members`, `DELETE /courses/{id}/members/{userId}`, `POST /enrollments` |
 | Abschnitte | `POST /courses/{id}/sections`, `PUT /courses/{id}/sections/order`, `PUT/DELETE /courses/{id}/sections/{sectionId}` |
-| Kreise | `GET /circles`, `GET /circles/overview`, `POST/PUT/DELETE /circles[/{id}]`, `GET/POST /circles/{id}/members`, `POST /circles/{id}/members/{userId}/confirm`, `DELETE /circles/{id}/members/{userId}`, `PUT /me/circle` |
+| Kreise | `GET /circles`, `GET /circles/overview`, `POST/PUT/DELETE /circles[/{id}]`, `GET/POST /circles/{id}/members`, `POST /circles/{id}/members/{userId}/confirm`, `DELETE /circles/{id}/members/{userId}` |
 | Kurs kopieren | `POST /courses/{id}/copy` |
 | Material | `POST /courses/{id}/sections/{sectionId}/materials`, `POST …/materials/files` (multipart), `PUT …/materials/order`, `PUT/DELETE …/materials/{materialId}`, `GET …/materials/{materialId}/link`, `GET /files/{materialId}?exp&sig` |
 | Kursbanner | `PUT /courses/{id}/banner`, `POST/DELETE /courses/{id}/banner/image`, `GET /banners/{courseId}?exp&sig` |

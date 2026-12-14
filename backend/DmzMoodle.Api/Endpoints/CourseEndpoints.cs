@@ -192,14 +192,13 @@ public static class CourseEndpoints
         if (!all)
         {
             // Gleiche Regel wie CourseAccess.CanView, als Abfrage: eigene Kurse plus veröffentlichte Kurse,
-            // die das Konto über die Zielgruppe erreicht (ganze Gemeinschaft oder bestätigter Kreis).
+            // die das Konto über einen bestätigten Kreis erreicht.
             var me = await db.Users.AsNoTracking().Where(u => u.Id == user.Id).Select(u => new { u.CircleId, u.CircleStatus }).FirstAsync(ct);
             var myCircle = me.CircleStatus == CircleStatus.Confirmed ? me.CircleId : null;
             query = query.Where(c =>
                 c.Members.Any(m => m.UserId == user.Id && (m.Role == CourseRole.Teacher || c.Status != CourseStatus.Draft))
                 || (c.Status == CourseStatus.Published
-                    && (c.Audience == CourseAudience.Community
-                        || (c.Audience == CourseAudience.Circles && myCircle != null && c.Circles.Any(cc => cc.CircleId == myCircle)))));
+                    && c.Audience == CourseAudience.Circles && myCircle != null && c.Circles.Any(cc => cc.CircleId == myCircle)));
         }
         if (status is not null) query = query.Where(c => c.Status == status);
         if (!string.IsNullOrWhiteSpace(search))

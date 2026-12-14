@@ -174,9 +174,6 @@ export class ApiClient {
   changePassword(currentPassword: string, newPassword: string) {
     return this.request<Token>('PUT', '/me/password', { currentPassword, newPassword });
   }
-  chooseCircle(circleId: string | null) {
-    return this.request<User>('PUT', '/me/circle', { circleId });
-  }
 
   // ---------- Kreise ----------
   /** Öffentlich: Namen für Registrierung und Kursformular. */

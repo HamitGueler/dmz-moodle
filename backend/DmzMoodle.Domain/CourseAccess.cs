@@ -22,12 +22,11 @@ public static class CourseAccess
         || (reachesUser && status == CourseStatus.Published);
 
     /// <summary>
-    /// Erreicht ein Kurs das Konto über seine Zielgruppe? Gemeinschaftskurse erreichen alle,
-    /// Kreiskurse nur Konten mit <b>bestätigter</b> Zugehörigkeit zu einem der Kreise.
+    /// Erreicht ein Kurs das Konto über seine Zielgruppe? Nur Kreiskurse, und nur Konten mit
+    /// <b>bestätigter</b> Zugehörigkeit zu einem der Kreise. Alle anderen brauchen den Kursschlüssel.
     /// </summary>
     public static bool Reaches(CourseAudience audience, CircleStatus circleStatus, bool userCircleIsCourseCircle) => audience switch
     {
-        CourseAudience.Community => true,
         CourseAudience.Circles => circleStatus == CircleStatus.Confirmed && userCircleIsCourseCircle,
         _ => false,
     };

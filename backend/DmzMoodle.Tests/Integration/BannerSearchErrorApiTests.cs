@@ -15,7 +15,7 @@ public class BannerSearchErrorApiTests(ApiFactory factory) : IClassFixture<ApiFa
     private async Task<(HttpClient Teacher, CourseDetailDto Course)> CourseAsync()
     {
         var teacher = await factory.LoginAsync("lehrer");
-        var created = await teacher.PostAsJsonAsync("/api/v1/courses", new CourseRequest("Bannerkurs " + Guid.NewGuid().ToString("N")[..6], null, CourseAudience.Community), Json.Options);
+        var created = await teacher.PostAsJsonAsync("/api/v1/courses", new CourseRequest("Bannerkurs " + Guid.NewGuid().ToString("N")[..6], null, CourseAudience.Enrolled), Json.Options);
         return (teacher, (await created.Content.ReadFromJsonAsync<CourseDetailDto>(Json.Options))!);
     }
 
@@ -69,6 +69,7 @@ public class BannerSearchErrorApiTests(ApiFactory factory) : IClassFixture<ApiFa
         Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(withImage.Banner.ImageUrl!.Replace("sig=", "sig=x"))).StatusCode);
 
         var student = await factory.LoginAsync("schueler");
+        await ApiFactory.EnrollAsync(teacher, course.Id, "schueler");
         var denied = WithVersion(new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/courses/{course.Id}/banner/image"), withImage.Version);
         Assert.Equal(HttpStatusCode.NotFound, (await student.SendAsync(denied)).StatusCode);
 

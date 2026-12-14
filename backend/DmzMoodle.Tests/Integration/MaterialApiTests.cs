@@ -12,7 +12,7 @@ public class MaterialApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
     private sealed record Setup(HttpClient Teacher, Guid CourseId, Guid SectionId);
 
-    private async Task<Setup> CourseAsync(CourseAudience audience = CourseAudience.Community, bool publish = true)
+    private async Task<Setup> CourseAsync(CourseAudience audience = CourseAudience.Enrolled, bool publish = true)
     {
         var teacher = await factory.LoginAsync("lehrer");
         var created = await teacher.PostAsJsonAsync("/api/v1/courses", new CourseRequest("Materialkurs " + Guid.NewGuid().ToString("N")[..6], null, audience), Json.Options);
@@ -53,6 +53,7 @@ public class MaterialApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Conflict, (await s.Teacher.SendAsync(stale)).StatusCode);
 
         var student = await factory.LoginAsync("schueler");
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, "schueler");
         var view = await student.GetFromJsonAsync<CourseDetailDto>($"/api/v1/courses/{s.CourseId}", Json.Options);
         var items = view!.Sections[0].Materials;
         Assert.Equal(["Lektion 1 neu", "Vortrag"], items.Select(m => m.Title));
@@ -66,6 +67,7 @@ public class MaterialApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var js = await s.Teacher.PostAsJsonAsync(Base(s), new MaterialRequest(MaterialKind.Link, "Böse", null, "javascript:alert(1)"), Json.Options);
         Assert.Equal(HttpStatusCode.BadRequest, js.StatusCode);
         var student = await factory.LoginAsync("schueler");
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, "schueler");
         var denied = await student.PostAsJsonAsync(Base(s), new MaterialRequest(MaterialKind.Text, "Von Schüler", "Text", null), Json.Options);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
@@ -83,6 +85,7 @@ public class MaterialApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal("Skript Kapitel 1", material.Title);
 
         var student = await factory.LoginAsync("schueler");
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, "schueler");
         var link = (await student.GetFromJsonAsync<FileLinkDto>($"{Base(s)}/{material.Id}/link", Json.Options))!;
         var anonymous = factory.CreateClient();
         var download = await anonymous.GetAsync(link.Url);

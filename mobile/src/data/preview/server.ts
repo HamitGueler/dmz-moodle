@@ -4,6 +4,7 @@ import {
   contentTypeFor,
   courseTitleError,
   displayNameError,
+  audioAnswerError,
   fileError,
   isCommunityCode,
   materialBodyError,
@@ -20,7 +21,7 @@ import {
   usernameError,
 } from '../../domain/validation';
 import { courseAccents } from '../../domain/format';
-import { isManualKind, scoreAnswer, splitPair } from '../../domain/scoring';
+import { isFileKind, isManualKind, scoreAnswer, splitPair } from '../../domain/scoring';
 import type { Answer, Notice, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
 import { sampleImage, sampleImageSize, samplePdf, samplePdfSize } from './sampleFiles';
 
@@ -38,17 +39,20 @@ export const PREVIEW_COMMUNITY_CODE = '1234';
 type StoredUser = User & { password: string };
 /** Datei in der Vorschau: Adresse im Speicher des Browsers bzw. lokale Datei des Geräts (geht beim Neuladen verloren). */
 type StoredMaterial = Material & { fileUrl?: string };
-type StoredQuestion = Omit<Question, 'options' | 'choices'> & { options: { id: string; text: string; isCorrect: boolean }[] };
+type StoredQuestion = Omit<Question, 'options' | 'choices' | 'imageId' | 'imageUrl'> & { imageId?: string | null; options: { id: string; text: string; isCorrect: boolean }[] };
+type StoredAnswer = Omit<Answer, 'fileName' | 'fileSize' | 'fileUrl'> & Partial<Pick<Answer, 'fileName' | 'fileSize' | 'fileUrl'>>;
 type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore'> & { position: number; questions: StoredQuestion[]; submissions: StoredSubmission[] };
-type StoredSubmission = Omit<Submission, 'circleId' | 'circleName'>;
+type StoredSubmission = Omit<Submission, 'circleId' | 'circleName' | 'answers'> & { answers: StoredAnswer[] };
+/** Bild einer Frage; Adresse wie bei Material im Speicher des Browsers (Datenadresse, bleibt beim Neuladen erhalten). */
+type StoredImage = { id: string; courseId: string; url: string; fileName: string };
 type StoredSection = Omit<Section, 'materials' | 'quizzes'> & { materials: StoredMaterial[]; quizzes: StoredQuiz[] };
 type StoredCourse = Omit<CourseDetail, 'myRole' | 'teachers' | 'studentCount' | 'permissions' | 'sections' | 'circles'> & { sections: StoredSection[]; circleIds: string[] };
 type Membership = { courseId: string; userId: string; role: CourseRole; joinedAt: string };
 type StoredNotice = { id: string; courseId: string | null; circleId: string | null; title: string; body: string; dueAt: string | null; expiresAt: string | null; createdById: string; createdAt: string; version: string };
-type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[]; notices: StoredNotice[] };
+type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[]; notices: StoredNotice[]; images?: StoredImage[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v7';
+const STORAGE_KEY = 'dmz-moodle-vorschau-v8';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -103,6 +107,17 @@ function seed(): State {
     ],
     submissions: [],
   };
+  const sampleQuestionImage: StoredImage = { id: uid(), courseId: '', url: sampleImage, fileName: 'artikulationsstellen.png' };
+  const homeworkQuiz: StoredQuiz = {
+    id: uid(), sectionId: '', title: 'Hausaufgabe: Rezitation', description: 'Lade deine Abschrift hoch und nimm eine kurze Rezitation auf. Deine Lehrkraft bewertet beides.',
+    required: false, dueAt: null, visible: true, position: 2, version: version(),
+    questions: [
+      { ...question('SingleChoice', 'Was zeigt das Bild?', 1, [option('Die Artikulationsstellen', true), option('Eine Landkarte'), option('Ein Kalenderblatt')]), imageId: sampleQuestionImage.id },
+      question('FileUpload', 'Lade deine Abschrift der ersten Zeilen hoch (Foto oder PDF).', 4, [], 'Auf Sauberkeit und Vollständigkeit achten.'),
+      question('Audio', 'Nimm Sure al-Fatiha auf.', 5),
+    ],
+    submissions: [],
+  };
   const course = (title: string, description: string, status: CourseStatus, sections: StoredSection[], key: string | null, audience: CourseAudience = 'Enrolled', circles: Circle[] = []): StoredCourse => ({
     id: uid(), title, description, status, enrollmentKey: key, createdAt: t, updatedAt: t, version: version(), sections, audience, circleIds: circles.map((c) => c.id),
     banner: { color: null, imageUrl: null },
@@ -116,7 +131,7 @@ function seed(): State {
       material('Text', 'Die fünf Bereiche', 0, { body: '1. Der Mundraum (*al-Dschauf*)\n2. Der Rachen (*al-Halq*)\n3. Die Zunge (*al-Lisan*)\n4. Die Lippen (*asch-Schafatan*)\n5. Die Nase (*al-Chaischum*)' }),
       file('Arbeitsblatt Woche 1', 1, 'arbeitsblatt-woche-1.pdf', 'application/pdf', samplePdfSize, samplePdf),
       file('Übersicht als Bild', 2, 'makharidsch-uebersicht.png', 'image/png', sampleImageSize, sampleImage),
-    ], [makharidschQuiz, mixedQuiz]),
+    ], [makharidschQuiz, mixedQuiz, homeworkQuiz]),
     section('Woche 2: Nun Sakina und Tanwin', 'Izhar, Idgham, Iqlab und Ikhfa.', 2),
     section('Woche 3: Madd', 'Natürliche und abgeleitete Dehnungen.', 3, false),
   ], 'K7QM4XPA', 'Circles', [brothers, youngBrothers, sisters]);
@@ -143,6 +158,8 @@ function seed(): State {
   ];
   makharidschQuiz.sectionId = tajwid.sections[1]!.id;
   mixedQuiz.sectionId = tajwid.sections[1]!.id;
+  homeworkQuiz.sectionId = tajwid.sections[1]!.id;
+  sampleQuestionImage.courseId = tajwid.id;
   // Eine Abgabe von Bilal, die noch auf Bewertung wartet: so ist die Bewertungsansicht gleich gefüllt.
   const bilal = others[0]!;
   const [q1, q2, q3, q4] = makharidschQuiz.questions as [StoredQuestion, StoredQuestion, StoredQuestion, StoredQuestion];
@@ -179,6 +196,7 @@ function seed(): State {
   return {
     clientErrors: [],
     notices,
+    images: [sampleQuestionImage],
     users: [admin, teacher, student, ...others],
     courses: [tajwid, sira, arabisch, usul, crown, ulum],
     members: memberships,
@@ -318,7 +336,7 @@ function touch(c: StoredCourse) {
 
 /** Hochgeladene Datei aus einem Formular (Browser: Blob, App: lokale Adresse). */
 type FormFile = { name: string; size: number; url: string };
-type Ctx = { method: string; path: string; query: URLSearchParams; body: Record<string, unknown>; headers: Record<string, string>; file?: FormFile };
+type Ctx = { method: string; path: string; query: URLSearchParams; body: Record<string, unknown>; headers: Record<string, string>; file?: FormFile; files?: Record<string, FormFile> };
 type Handler = (ctx: Ctx, params: string[]) => Response;
 
 const routes: [string, RegExp, Handler][] = [];
@@ -795,6 +813,16 @@ route('DELETE', '/courses/:id/banner/image', withBanner((_ctx, c, u) => {
 }));
 
 // ---------- Quizze ----------
+route('POST', '/courses/:id/quiz-images', withCourse((ctx, c, u) => {
+  if (!requireEdit(c, u)) return forbidden();
+  if (!ctx.file) return problem(400, 'Bitte ein Bild auswählen.');
+  const error = bannerImageError(ctx.file.name, ctx.file.size);
+  if (error) return problem(400, error);
+  const image: StoredImage = { id: uid(), courseId: c.id, url: ctx.file.url, fileName: ctx.file.name };
+  (db().images ??= []).push(image);
+  save();
+  return json(201, { id: image.id, url: image.url, fileName: image.fileName });
+}));
 type QuizCtx = { c: StoredCourse; s: StoredSection; q: StoredQuiz; u: StoredUser; manage: boolean };
 const withQuiz = (handler: (ctx: Ctx, x: QuizCtx, params: string[]) => Response) =>
   withCourse((ctx, c, u, params) => {
@@ -810,7 +838,7 @@ const withQuiz = (handler: (ctx: Ctx, x: QuizCtx, params: string[]) => Response)
 function withCircle(s: StoredSubmission): Submission {
   const user = db().users.find((x) => x.id === s.userId);
   const circle = user?.circleStatus === 'Confirmed' ? db().circles.find((c) => c.id === user.circleId) : undefined;
-  return { ...s, circleId: circle?.id ?? null, circleName: circle?.name ?? null };
+  return { ...s, answers: s.answers.map((a) => ({ ...a, fileName: a.fileName ?? null, fileSize: a.fileSize ?? null, fileUrl: a.fileUrl ?? null })), circleId: circle?.id ?? null, circleName: circle?.name ?? null };
 }
 
 /** Wie das Backend: vor der Abgabe bleiben Lösungen verborgen (Lücken, Kurzantwort, rechte Seite der Zuordnung). */
@@ -818,7 +846,8 @@ function questionDto(x: StoredQuestion, reveal: boolean): Question {
   const choices = x.kind === 'Matching' ? [...new Set(x.options.map((o) => splitPair(o.text)?.right ?? ''))].sort((a, b) => a.localeCompare(b, 'de')) : [];
   const shown = !reveal && x.kind === 'Ordering' ? [...x.options].sort((a, b) => a.id.localeCompare(b.id)) : x.options;
   const text = (o: { text: string }) => (reveal ? o.text : x.kind === 'Cloze' || x.kind === 'ShortAnswer' ? '' : x.kind === 'Matching' ? (splitPair(o.text)?.left ?? o.text) : o.text);
-  return { ...x, sampleAnswer: reveal ? x.sampleAnswer : null, choices, options: shown.map((o) => ({ ...o, text: text(o), isCorrect: reveal ? o.isCorrect : null })) };
+  const image = x.imageId ? db().images?.find((i) => i.id === x.imageId) : undefined;
+  return { ...x, imageId: image?.id ?? null, imageUrl: image?.url ?? null, sampleAnswer: reveal ? x.sampleAnswer : null, choices, options: shown.map((o) => ({ ...o, text: text(o), isCorrect: reveal ? o.isCorrect : null })) };
 }
 
 function quizDetail({ c, q, u, manage }: QuizCtx): QuizDetail {
@@ -839,7 +868,7 @@ function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { e
   if (titleError) return { error: problem(400, titleError) };
   const description = String(body.description ?? '').trim();
   if (description.length > limits.quizDescriptionMax) return { error: problem(400, `Die Beschreibung darf höchstens ${limits.quizDescriptionMax} Zeichen haben.`) };
-  const raw = body.questions as { kind: QuestionKind; prompt?: string; points?: number; options?: { text?: string; correct?: boolean }[]; sampleAnswer?: string | null }[] | null | undefined;
+  const raw = body.questions as { kind: QuestionKind; prompt?: string; points?: number; options?: { text?: string; correct?: boolean }[]; sampleAnswer?: string | null; imageId?: string | null }[] | null | undefined;
   let questions: StoredQuestion[] | null = null;
   if (raw === null || raw === undefined) {
     if (requireQuestions) return { error: problem(400, 'Bitte mindestens eine Frage anlegen.') };
@@ -852,9 +881,9 @@ function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { e
       if (e) return { error: problem(400, e) };
     }
     questions = raw.map((x) => ({
-      id: uid(), kind: x.kind, prompt: String(x.prompt).trim(), points: x.points ?? 1,
+      id: uid(), kind: x.kind, prompt: String(x.prompt).trim(), points: x.points ?? 1, imageId: x.imageId ?? null,
       sampleAnswer: isManualKind(x.kind) && x.sampleAnswer?.trim() ? x.sampleAnswer.trim() : null,
-      options: x.kind === 'Text' ? [] : (x.options ?? []).map((o) => ({ id: uid(), text: String(o.text).trim(), isCorrect: !!o.correct || ['Cloze', 'Matching', 'Ordering', 'ShortAnswer'].includes(x.kind) })),
+      options: x.kind === 'Text' || isFileKind(x.kind) ? [] : (x.options ?? []).map((o) => ({ id: uid(), text: String(o.text).trim(), isCorrect: !!o.correct || ['Cloze', 'Matching', 'Ordering', 'ShortAnswer'].includes(x.kind) })),
     }));
   }
   return { title: title.trim(), description, required: !!body.required, dueAt: (body.dueAt as string | null) ?? null, visible: body.visible !== false, questions };
@@ -889,15 +918,17 @@ route('DELETE', '/courses/:id/quizzes/:id', withQuiz((_ctx, x) => {
   save();
   return json(204);
 }));
-route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body }, x) => {
+route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body, files }, x) => {
   const { q, u } = x;
   if (x.manage) return problem(400, 'Als Kursleitung kannst du das Quiz ansehen, aber nicht abgeben.');
   if (q.submissions.some((s) => s.userId === u.id)) return problem(409, 'Du hast dieses Quiz schon abgegeben.');
   if (rules.isOverdue(q.dueAt)) return problem(400, 'Die Frist ist abgelaufen. Eine Abgabe ist nicht mehr möglich.');
   if (!rules.canSubmitQuiz(false, x.c.status, q.visible, q.dueAt, false)) return problem(400, 'Dieses Quiz nimmt gerade keine Abgaben an.');
-  const given = new Map(((body.answers as { questionId: string; optionIds?: string[]; text?: string }[] | undefined) ?? []).map((a) => [a.questionId, a]));
+  // Mit Dateien kommt die Abgabe als Formular: „answers“ ist dann ein JSON-Text.
+  const rawAnswers = typeof body.answers === 'string' ? (JSON.parse(body.answers) as unknown) : body.answers;
+  const given = new Map(((rawAnswers as { questionId: string; optionIds?: string[]; text?: string }[] | undefined) ?? []).map((a) => [a.questionId, a]));
   if ([...given.keys()].some((id) => !q.questions.some((qq) => qq.id === id))) return problem(400, 'Die Fragen haben sich geändert. Bitte das Quiz neu laden.');
-  const answers: Answer[] = [];
+  const answers: StoredAnswer[] = [];
   for (const question of q.questions) {
     const a = given.get(question.id);
     const selected = [...new Set(a?.optionIds ?? [])];
@@ -906,8 +937,14 @@ route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body }, x) => 
     const text = ['Text', 'ShortAnswer', 'Cloze', 'Matching'].includes(question.kind) ? (a?.text ?? '').trim() : '';
     if (text.length > limits.answerTextMax) return problem(400, `Die Antwort darf höchstens ${limits.answerTextMax} Zeichen haben.`);
     if (question.kind === 'Ordering' && selected.length !== 0 && selected.length !== question.options.length) return problem(400, 'Bitte alle Einträge ordnen.');
-    const points = scoreAnswer(question.kind, question.points, question.options, selected, text);
-    answers.push({ questionId: question.id, optionIds: selected, text: text || null, points });
+    let upload: FormFile | undefined;
+    if (isFileKind(question.kind)) {
+      upload = files?.['file_' + question.id.replaceAll('-', '')];
+      const problemText = upload ? (question.kind === 'Audio' ? audioAnswerError(upload.name, upload.size) : fileError(upload.name, upload.size)) : undefined;
+      if (problemText) return problem(400, `„${question.prompt.slice(0, 40)}“: ${problemText}`);
+    }
+    const points = scoreAnswer(question.kind, question.points, question.options, selected, upload ? upload.name : text);
+    answers.push({ questionId: question.id, optionIds: selected, text: text || null, points, ...(upload ? { fileName: upload.name, fileSize: upload.size, fileUrl: upload.url } : {}) });
   }
   const submission: StoredSubmission = {
     id: uid(), userId: u.id, displayName: u.displayName, username: u.username, submittedAt: now(), gradedAt: null, maxScore: maxScore(q), answers,
@@ -1165,31 +1202,49 @@ export async function previewFetch(input: string, init: RequestInit = {}): Promi
   const headers = (init.headers ?? {}) as Record<string, string>;
   let body: Record<string, unknown> = typeof init.body === 'string' && init.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
   let file: FormFile | undefined;
-  if (typeof FormData !== 'undefined' && init.body instanceof FormData) ({ body, file } = readForm(init.body));
+  let files: Record<string, FormFile> | undefined;
+  if (typeof FormData !== 'undefined' && init.body instanceof FormData) ({ body, file, files } = await readForm(init.body));
   await new Promise((r) => setTimeout(r, latency ?? (process.env.NODE_ENV === 'test' ? 0 : 150)));
   for (const [m, re, handler] of routes) {
     if (m !== method) continue;
     const match = re.exec(path);
-    if (match) return handler({ method, path, query: url.searchParams, body, headers, file }, match.slice(1));
+    if (match) return handler({ method, path, query: url.searchParams, body, headers, file, files }, match.slice(1));
   }
   return problem(404, 'Nicht gefunden.');
 }
 
-/** Formular lesen: im Browser mit get(), in React Native über getParts() ({ uri, name, type }). */
-function readForm(form: FormData): { body: Record<string, unknown>; file?: FormFile } {
+/** Kleine Dateien als Datenadresse, damit sie das Neuladen der Vorschau überstehen (Speicher des Browsers ist begrenzt). */
+const INLINE_LIMIT = 1_500_000;
+async function blobUrl(blob: Blob): Promise<string> {
+  if (blob.size <= INLINE_LIMIT && typeof FileReader !== 'undefined')
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => resolve('about:blank');
+      reader.readAsDataURL(blob);
+    });
+  return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : 'about:blank';
+}
+
+/** Formular lesen: im Browser mit entries(), in React Native über getParts() ({ uri, name, type }). */
+async function readForm(form: FormData): Promise<{ body: Record<string, unknown>; file?: FormFile; files: Record<string, FormFile> }> {
+  const body: Record<string, unknown> = {};
+  const files: Record<string, FormFile> = {};
   const rn = form as unknown as { getParts?: () => { fieldName: string; string?: string; uri?: string; name?: string; size?: number }[] };
   if (typeof rn.getParts === 'function') {
-    const parts = rn.getParts();
-    const f = parts.find((p) => p.fieldName === 'file' && p.uri);
-    const title = parts.find((p) => p.fieldName === 'title')?.string;
     // Die Größe kennt nur der Picker; in der Vorschau-App reicht eine Schätzung > 0.
-    return { body: { title }, file: f ? { name: f.name ?? 'datei', size: f.size ?? 1, url: f.uri! } : undefined };
+    for (const p of rn.getParts()) {
+      if (p.uri) files[p.fieldName] = { name: p.name ?? 'datei', size: p.size ?? 1, url: p.uri };
+      else if (p.string !== undefined) body[p.fieldName] = p.string;
+    }
+  } else {
+    for (const [name, entry] of form.entries()) {
+      if (typeof entry === 'string') body[name] = entry;
+      else {
+        const blob = entry as Blob & { name?: string };
+        files[name] = { name: blob.name ?? 'datei', size: blob.size, url: await blobUrl(blob) };
+      }
+    }
   }
-  const entry = form.get('file');
-  const title = form.get('title');
-  const body = { title: typeof title === 'string' ? title : undefined };
-  if (!entry || typeof entry === 'string') return { body };
-  const blob = entry as Blob & { name?: string };
-  const objectUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : 'about:blank';
-  return { body, file: { name: blob.name ?? 'datei', size: blob.size, url: objectUrl } };
+  return { body, file: files.file, files };
 }

@@ -19,6 +19,7 @@ import type {
   Member,
   Paged,
   QuizDetail,
+  QuizImage,
   QuizInput,
   Section,
   SectionInput,
@@ -313,8 +314,8 @@ export class ApiClient {
   }
 
   // ---------- Quizze ----------
-  createQuiz(id: string, sectionId: string, input: QuizInput) {
-    return this.request<QuizDetail>('POST', `/courses/${id}/sections/${sectionId}/quizzes`, input);
+  async createQuiz(id: string, sectionId: string, input: QuizInput) {
+    return this.withQuizRoot(await this.request<QuizDetail>('POST', `/courses/${id}/sections/${sectionId}/quizzes`, input));
   }
   agenda() {
     return this.request<Agenda>('GET', '/agenda');
@@ -331,23 +332,52 @@ export class ApiClient {
   deleteNotice(id: string) {
     return this.request<void>('DELETE', `/notices/${id}`);
   }
-  quiz(id: string, quizId: string) {
-    return this.request<QuizDetail>('GET', `/courses/${id}/quizzes/${quizId}`);
+  /** Signierte Adressen der API (/api/v1/…) bekommen den Server davor. */
+  private abs(url: string | null): string | null {
+    return url && url.startsWith('/') ? this.root + url : url;
   }
-  updateQuiz(id: string, quizId: string, input: QuizInput, version: string) {
-    return this.request<QuizDetail>('PUT', `/courses/${id}/quizzes/${quizId}`, input, { ifMatch: version });
+  private withQuizRoot<T extends QuizDetail>(q: T): T {
+    const submission = (s: Submission): Submission => ({ ...s, answers: s.answers.map((a) => ({ ...a, fileUrl: this.abs(a.fileUrl) })) });
+    return { ...q, questions: q.questions.map((x) => ({ ...x, imageUrl: this.abs(x.imageUrl) })), mySubmission: q.mySubmission ? submission(q.mySubmission) : null };
+  }
+  async quiz(id: string, quizId: string) {
+    return this.withQuizRoot(await this.request<QuizDetail>('GET', `/courses/${id}/quizzes/${quizId}`));
+  }
+  async uploadQuizImage(id: string, file: UploadFile): Promise<QuizImage> {
+    const form = new FormData();
+    if (file.file) form.append('file', file.file, file.name);
+    else form.append('file', { uri: file.uri, name: file.name, type: file.mimeType ?? 'image/jpeg', size: file.size } as unknown as Blob);
+    const image = await this.request<QuizImage>('POST', `/courses/${id}/quiz-images`, form);
+    return { ...image, url: this.abs(image.url)! };
+  }
+  async updateQuiz(id: string, quizId: string, input: QuizInput, version: string) {
+    return this.withQuizRoot(await this.request<QuizDetail>('PUT', `/courses/${id}/quizzes/${quizId}`, input, { ifMatch: version }));
   }
   deleteQuiz(id: string, quizId: string) {
     return this.request<void>('DELETE', `/courses/${id}/quizzes/${quizId}`);
   }
-  submitQuiz(id: string, quizId: string, answers: AnswerInput[]) {
-    return this.request<QuizDetail>('POST', `/courses/${id}/quizzes/${quizId}/submissions`, { answers }, { retry: false });
+  /** Mit Dateien (Datei-Abgabe, Audio) als multipart: Feld „answers“ und je Frage „file_<ID ohne Bindestriche>“. */
+  async submitQuiz(id: string, quizId: string, answers: AnswerInput[], files: Record<string, UploadFile> = {}) {
+    const url = `/courses/${id}/quizzes/${quizId}/submissions`;
+    const entries = Object.entries(files);
+    if (entries.length === 0) return this.withQuizRoot(await this.request<QuizDetail>('POST', url, { answers }, { retry: false }));
+    const form = new FormData();
+    form.append('answers', JSON.stringify(answers));
+    for (const [questionId, file] of entries) {
+      const field = 'file_' + questionId.replaceAll('-', '');
+      if (file.file) form.append(field, file.file, file.name);
+      else form.append(field, { uri: file.uri, name: file.name, type: file.mimeType ?? 'application/octet-stream', size: file.size } as unknown as Blob);
+    }
+    return this.withQuizRoot(await this.request<QuizDetail>('POST', url, form, { retry: false }));
   }
-  submissions(id: string, quizId: string) {
-    return this.request<Submission[]>('GET', `/courses/${id}/quizzes/${quizId}/submissions`);
+  private withSubmissionRoot(s: Submission): Submission {
+    return { ...s, answers: s.answers.map((a) => ({ ...a, fileUrl: this.abs(a.fileUrl) })) };
   }
-  grade(id: string, quizId: string, submissionId: string, grades: { questionId: string; points: number }[]) {
-    return this.request<Submission>('PUT', `/courses/${id}/quizzes/${quizId}/submissions/${submissionId}/grades`, { grades });
+  async submissions(id: string, quizId: string) {
+    return (await this.request<Submission[]>('GET', `/courses/${id}/quizzes/${quizId}/submissions`)).map((s) => this.withSubmissionRoot(s));
+  }
+  async grade(id: string, quizId: string, submissionId: string, grades: { questionId: string; points: number }[]) {
+    return this.withSubmissionRoot(await this.request<Submission>('PUT', `/courses/${id}/quizzes/${quizId}/submissions/${submissionId}/grades`, { grades }));
   }
 
   // ---------- Teilnehmer-Vorschläge und Fehlerprotokoll ----------

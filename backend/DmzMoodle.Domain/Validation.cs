@@ -204,6 +204,15 @@ public static partial class Validation
         return BannerImageTypes.ContainsKey(Path.GetExtension(fileName)) ? null : "Bitte ein Bild im Format PNG, JPEG oder WebP wählen.";
     }
 
+    /// <summary>Audio-Antworten: nur Audiodateien, bis 50 MB.</summary>
+    public static string? AudioAnswerError(string? fileName, long size)
+    {
+        if (FileError(fileName, size) is { } error) return error;
+        return ContentTypeFor(fileName)!.StartsWith("audio/", StringComparison.Ordinal) || Path.GetExtension(fileName!).Equals(".webm", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : "Bitte eine Audiodatei (MP3, M4A, WAV, OGG, WebM) wählen.";
+    }
+
     public static string? QuizTitleError(string? title)
     {
         var trimmed = title?.Trim() ?? string.Empty;
@@ -220,7 +229,7 @@ public static partial class Validation
         if (p.Length == 0) return prefix + "Bitte eine Frage eingeben.";
         if (p.Length > QuestionPromptMax) return prefix + $"Die Frage darf höchstens {QuestionPromptMax} Zeichen haben.";
         if (points < 0 || points > PointsMax) return prefix + $"Punkte müssen zwischen 0 und {PointsMax} liegen.";
-        if (kind == QuestionKind.Text) return options.Count == 0 ? null : prefix + "Textaufgaben haben keine Antwortoptionen.";
+        if (kind == QuestionKind.Text || QuestionScoring.IsFile(kind)) return options.Count == 0 ? null : prefix + "Diese Frage hat keine Antwortoptionen.";
         if (options.Any(o => string.IsNullOrWhiteSpace(o.Text))) return prefix + "Bitte alle Antwortoptionen ausfüllen.";
         if (kind is QuestionKind.Cloze or QuestionKind.Matching or QuestionKind.Ordering or QuestionKind.ShortAnswer)
         {

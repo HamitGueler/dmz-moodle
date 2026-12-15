@@ -11,7 +11,7 @@ import { countGaps, GAP, PAIR_SEP } from '../../domain/scoring';
 import { limits } from '../../domain/validation';
 
 export type OptionDraft = { key: string; text: string; correct: boolean };
-export type QuestionDraft = { key: string; kind: QuestionKind; prompt: string; points: string; options: OptionDraft[]; sampleAnswer: string };
+export type QuestionDraft = { key: string; kind: QuestionKind; prompt: string; points: string; options: OptionDraft[]; sampleAnswer: string; imageId: string | null; imageUrl: string | null };
 
 let counter = 0;
 export const newKey = () => `o${++counter}`;

@@ -204,13 +204,14 @@ export function useQuizActions(courseId: string) {
       onSuccess: put,
       onSettled: (_d, _e, v) => refresh(v.quizId),
     }),
+    uploadImage: useMutation({ mutationFn: (file: UploadFile) => api.uploadQuizImage(courseId, file) }),
     remove: useMutation({
       mutationFn: (quizId: string) => api.deleteQuiz(courseId, quizId),
       onSuccess: (_d, quizId) => qc.removeQueries({ queryKey: keys.quiz(courseId, quizId) }),
       onSettled: () => refresh(),
     }),
     submit: useMutation({
-      mutationFn: (v: { quizId: string; answers: AnswerInput[] }) => api.submitQuiz(courseId, v.quizId, v.answers),
+      mutationFn: (v: { quizId: string; answers: AnswerInput[]; files?: Record<string, UploadFile> }) => api.submitQuiz(courseId, v.quizId, v.answers, v.files),
       onSuccess: put,
       onSettled: (_d, _e, v) => refresh(v.quizId),
     }),

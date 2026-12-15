@@ -315,6 +315,9 @@ public static class CourseEndpoints
         var keys = await db.Materials.Where(m => m.StorageKey != null && db.Sections.Any(s => s.Id == m.SectionId && s.CourseId == id))
             .Select(m => m.StorageKey!).ToListAsync(ct);
         if (access.Course.BannerImageKey is { } bannerKey) keys.Add(bannerKey);
+        keys.AddRange(await db.QuizImages.Where(i => i.CourseId == id).Select(i => i.StorageKey).ToListAsync(ct));
+        keys.AddRange(await db.QuizAnswers.Where(a => a.FileKey != null && db.QuizSubmissions.Any(s => s.Id == a.SubmissionId && db.Quizzes.Any(q => q.Id == s.QuizId && db.Sections.Any(x => x.Id == q.SectionId && x.CourseId == id))))
+            .Select(a => a.FileKey!).ToListAsync(ct));
         // Antworten verweisen ohne Kaskade auf Fragen: zuerst entfernen.
         await db.QuizAnswers.Where(a => db.QuizSubmissions.Any(s => s.Id == a.SubmissionId && db.Quizzes.Any(q => q.Id == s.QuizId && db.Sections.Any(x => x.Id == q.SectionId && x.CourseId == id))))
             .ExecuteDeleteAsync(ct);
@@ -346,6 +349,7 @@ public static class CourseEndpoints
             .Include(s => s.Quizzes).ThenInclude(q => q.Questions).ThenInclude(q => q.Options)
             .AsSplitQuery().Where(s => s.CourseId == id).OrderBy(s => s.Position).ToListAsync(ct);
         var copiedKeys = new List<string>();
+        var copiedImages = new Dictionary<Guid, Guid>();
         try
         {
             if (source.BannerImageKey is not null)
@@ -383,9 +387,20 @@ public static class CourseEndpoints
                         UpdatedAt = now,
                     });
                 }
-                // Quizze ohne Abgaben übernehmen.
+                // Quizze ohne Abgaben übernehmen; Fragebilder bekommen eine eigene Kopie (Kopie bleibt unabhängig).
                 foreach (var q in s.Quizzes.OrderBy(q => q.Position))
                 {
+                    foreach (var oldImage in q.Questions.Where(x => x.ImageId is not null).Select(x => x.ImageId!.Value).Distinct())
+                    {
+                        var image = await db.QuizImages.AsNoTracking().FirstOrDefaultAsync(i => i.Id == oldImage, ct);
+                        if (image is null) continue;
+                        var imageKey = Guid.NewGuid().ToString("N");
+                        await files.CopyAsync(image.StorageKey, imageKey, ct);
+                        copiedKeys.Add(imageKey);
+                        var imageCopy = new QuizImage { CourseId = copy.Id, StorageKey = imageKey, FileName = image.FileName, ContentType = image.ContentType, Size = image.Size, CreatedById = access.User.Id, CreatedAt = now };
+                        db.QuizImages.Add(imageCopy);
+                        copiedImages[oldImage] = imageCopy.Id;
+                    }
                     section.Quizzes.Add(new Quiz
                     {
                         Title = q.Title,
@@ -404,6 +419,7 @@ public static class CourseEndpoints
                             Points = x.Points,
                             Position = x.Position,
                             SampleAnswer = x.SampleAnswer,
+                            ImageId = x.ImageId is { } oldImage ? copiedImages.GetValueOrDefault(oldImage) : null,
                             Options = x.Options.OrderBy(o => o.Position).Select(o => new QuizOption { Text = o.Text, IsCorrect = o.IsCorrect, Position = o.Position }).ToList(),
                         }).ToList(),
                     });
@@ -580,6 +596,9 @@ public static class CourseEndpoints
         var section = await db.Sections.FirstOrDefaultAsync(s => s.Id == sectionId && s.CourseId == id, ct);
         if (section is null) return Problems.NotFound("Abschnitt nicht gefunden.");
         var keys = await db.Materials.Where(m => m.SectionId == sectionId && m.StorageKey != null).Select(m => m.StorageKey!).ToListAsync(ct);
+        keys.AddRange(await db.QuizAnswers.Where(a => a.FileKey != null && db.QuizSubmissions.Any(s => s.Id == a.SubmissionId && db.Quizzes.Any(q => q.Id == s.QuizId && q.SectionId == sectionId)))
+            .Select(a => a.FileKey!).ToListAsync(ct));
+        var imageIds = await db.QuizQuestions.Where(q => q.ImageId != null && db.Quizzes.Any(x => x.Id == q.QuizId && x.SectionId == sectionId)).Select(q => q.ImageId!.Value).ToListAsync(ct);
         await db.QuizAnswers.Where(a => db.QuizSubmissions.Any(s => s.Id == a.SubmissionId && db.Quizzes.Any(q => q.Id == s.QuizId && q.SectionId == sectionId)))
             .ExecuteDeleteAsync(ct);
         db.Sections.Remove(section);
@@ -587,6 +606,7 @@ public static class CourseEndpoints
         Audit.Add(db, time, access.User.Id, "section.deleted", "section", sectionId, section.Title);
         if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
         await MaterialEndpoints.DeleteFilesAsync(files, keys, logs);
+        await QuizEndpoints.DropUnusedImagesAsync(db, imageIds, files, logs, ct);
         return Results.NoContent();
     }
 

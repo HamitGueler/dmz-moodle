@@ -112,6 +112,10 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
   const actions = useQuizActions(courseId);
   const notify = useNotify();
   const textQuestions = quiz.questions.filter((q) => isManualKind(q.kind));
+  const hasAnswer = (questionId: string) => {
+    const a = s.answers.find((x) => x.questionId === questionId);
+    return !!(a?.text || a?.fileName);
+  };
 
   const save = async () => {
     setError(undefined);
@@ -162,12 +166,12 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
                 <Text size="sm" bold className="text-typography-900">
                   {i + 1}. {q.prompt}
                 </Text>
-                {q.kind === 'Text' || q.kind === 'ShortAnswer' ? (
+                {isManualKind(q.kind) ? (
                   <>
-                    {q.kind === 'ShortAnswer' && <AnswerDetail question={{ ...q, sampleAnswer: null }} answer={a} />}
+                    {q.kind !== 'Text' && <AnswerDetail question={{ ...q, sampleAnswer: null }} answer={a} />}
                     {q.kind === 'Text' && <Text className="text-typography-800 bg-background-50 rounded-lg p-3">{a?.text || '(keine Antwort)'}</Text>}
                     {!!q.sampleAnswer && <Text size="sm" className="text-typography-500">Musterlösung: {q.sampleAnswer}</Text>}
-                    {a?.text ? (
+                    {a?.text || a?.fileName ? (
                       <HStack className="w-40">
                         <TextField
                           label={`Punkte für ${s.displayName}, Frage ${i + 1} (max. ${q.points})`}
@@ -199,7 +203,7 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
             );
           })}
           {!!error && <Banner tone="danger">{error}</Banner>}
-          {textQuestions.some((q) => s.answers.find((a) => a.questionId === q.id)?.text) && (
+          {textQuestions.some((q) => hasAnswer(q.id)) && (
             <ActionButton label="Bewertung speichern" onPress={save} busy={actions.grade.isPending} className="self-end" />
           )}
         </VStack>

@@ -58,7 +58,8 @@ public enum MaterialKind
 /// Fragetypen im Quiz. Cloze = Lückentext (Lücken „___“ im Fragetext, je Lücke eine Option mit den
 /// erlaubten Antworten, durch „|“ getrennt), Matching = Zuordnung (Option „links\trechts“), Ordering =
 /// Reihenfolge (Optionen in richtiger Reihenfolge gespeichert), ShortAnswer = Kurzantwort (Optionen =
-/// akzeptierte Antworten, Rest wird von Hand bewertet; Musterlösung nach der Abgabe).
+/// akzeptierte Antworten, Rest wird von Hand bewertet; Musterlösung nach der Abgabe), FileUpload =
+/// Datei-Abgabe (Hausaufgabe) und Audio = Audio-Antwort (Aufnahme oder Audiodatei), beide von Hand bewertet.
 /// </summary>
 public enum QuestionKind
 {
@@ -70,6 +71,8 @@ public enum QuestionKind
     Matching = 5,
     Ordering = 6,
     ShortAnswer = 7,
+    FileUpload = 8,
+    Audio = 9,
 }
 
 /// <summary>Stand einer Abgabe: automatisch bewertet oder wartet auf Bewertung von Freitext-Antworten.</summary>

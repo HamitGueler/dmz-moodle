@@ -20,6 +20,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<QuizOption> QuizOptions => Set<QuizOption>();
     public DbSet<QuizSubmission> QuizSubmissions => Set<QuizSubmission>();
     public DbSet<QuizAnswer> QuizAnswers => Set<QuizAnswer>();
+    public DbSet<QuizImage> QuizImages => Set<QuizImage>();
     public DbSet<ClientError> ClientErrors => Set<ClientError>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -112,7 +113,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(q => q.SampleAnswer).HasMaxLength(4000);
             e.HasIndex(q => new { q.QuizId, q.Position });
             e.HasMany(q => q.Options).WithOne().HasForeignKey(o => o.QuestionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(q => q.ImageId);
+            // Kein zweiter Kaskadenpfad (SQL Server): Bilder hängen am Kurs, Fragen am Quiz.
+            e.HasOne<QuizImage>().WithMany().HasForeignKey(q => q.ImageId).OnDelete(DeleteBehavior.NoAction);
             e.ToTable(t => t.HasCheckConstraint("CK_QuizQuestions_Points", "\"Points\" BETWEEN 0 AND 100"));
+        });
+
+        modelBuilder.Entity<QuizImage>(e =>
+        {
+            e.Property(i => i.StorageKey).HasMaxLength(64);
+            e.Property(i => i.FileName).HasMaxLength(120);
+            e.Property(i => i.ContentType).HasMaxLength(100);
+            e.HasIndex(i => i.CourseId);
+            e.HasOne<Course>().WithMany().HasForeignKey(i => i.CourseId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<QuizOption>(e =>
@@ -134,6 +147,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.Property(a => a.SelectedOptionIds).HasMaxLength(400);
             e.Property(a => a.Text).HasMaxLength(4000);
+            e.Property(a => a.FileKey).HasMaxLength(64);
+            e.Property(a => a.FileName).HasMaxLength(120);
+            e.Property(a => a.FileContentType).HasMaxLength(100);
             e.HasIndex(a => new { a.SubmissionId, a.QuestionId }).IsUnique();
             e.HasIndex(a => a.QuestionId);
             // Kein zweiter Kaskadenpfad (SQL Server): Fragen und Abgaben hängen beide am Quiz.

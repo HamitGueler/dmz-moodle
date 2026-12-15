@@ -76,6 +76,8 @@ export const questionKindLabel: Record<QuestionKind, string> = {
   Matching: 'Zuordnung',
   Ordering: 'Reihenfolge',
   ShortAnswer: 'Kurzantwort',
+  FileUpload: 'Datei-Abgabe',
+  Audio: 'Audio-Antwort',
 };
 
 const dateTimeFormat = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });

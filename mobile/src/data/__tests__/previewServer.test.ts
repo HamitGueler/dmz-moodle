@@ -241,6 +241,41 @@ describe('Vorschau-Server', () => {
     await expect(teacher.updateQuiz(tajwid.id, quiz.id, { title: 'Alt', description: '', required: true, dueAt: null, visible: true, questions: null }, fresh.version)).rejects.toMatchObject({ status: 409 });
   });
 
+  it('Quiz: Bild-Frage, Datei-Abgabe und Audio-Antwort mit Handbewertung', async () => {
+    const teacher = await as('lehrer');
+    const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;
+    const detail = await teacher.course(tajwid.id);
+    const image = await teacher.uploadQuizImage(tajwid.id, { name: 'karte.png', size: 3, file: new Blob(['png'], { type: 'image/png' }) });
+    await expect(teacher.uploadQuizImage(tajwid.id, { name: 'virus.exe', size: 3, file: new Blob(['x']) })).rejects.toMatchObject({ status: 400 });
+    const quiz = await teacher.createQuiz(tajwid.id, detail.sections[2]!.id, {
+      title: 'Hausaufgabe', description: '', required: false, dueAt: null, visible: true,
+      questions: [
+        { kind: 'SingleChoice', prompt: 'Was zeigt das Bild?', points: 1, options: [{ text: 'Mekka', correct: true }, { text: 'Medina', correct: false }], imageId: image.id },
+        { kind: 'FileUpload', prompt: 'Lade deine Abschrift hoch.', points: 4, options: [] },
+        { kind: 'Audio', prompt: 'Nimm Sure 1 auf.', points: 5, options: [] },
+      ],
+    });
+    expect(quiz.questions[0]!.imageUrl).toBe(image.url);
+
+    const student = await as('schueler');
+    const view = await student.quiz(tajwid.id, quiz.id);
+    const q = view.questions;
+    const answers = q.map((x, i) => ({ questionId: x.id, optionIds: i === 0 ? [x.options[0]!.id] : [], text: '' }));
+    await expect(student.submitQuiz(tajwid.id, quiz.id, answers, { [q[2]!.id]: { name: 'aufnahme.pdf', size: 3, file: new Blob(['abc']) } })).rejects.toMatchObject({ status: 400 });
+    const done = await student.submitQuiz(tajwid.id, quiz.id, answers, {
+      [q[1]!.id]: { name: 'abschrift.pdf', size: 3, file: new Blob(['abc'], { type: 'application/pdf' }) },
+      [q[2]!.id]: { name: 'aufnahme.webm', size: 4, file: new Blob(['abcd'], { type: 'audio/webm' }) },
+    });
+    expect(done.mySubmission).toMatchObject({ status: 'AwaitingReview', score: 1 });
+    expect(done.mySubmission!.answers[1]).toMatchObject({ fileName: 'abschrift.pdf', points: null });
+    expect(done.mySubmission!.answers[1]!.fileUrl).toBeTruthy();
+
+    const [submission] = await teacher.submissions(tajwid.id, quiz.id);
+    expect(submission!.answers[2]!.fileName).toBe('aufnahme.webm');
+    const graded = await teacher.grade(tajwid.id, quiz.id, submission!.id, [{ questionId: q[1]!.id, points: 4 }, { questionId: q[2]!.id, points: 3 }]);
+    expect(graded).toMatchObject({ status: 'Graded', score: 8 });
+  });
+
   it('Quiz mit abgelaufener Frist und ausgeblendete Quizze', async () => {
     const teacher = await as('lehrer');
     const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;

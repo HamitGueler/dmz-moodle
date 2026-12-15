@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using DmzMoodle.Api.Endpoints;
@@ -91,6 +92,121 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         // Zuordnung wird nicht von Hand bewertet.
         var bad = await s.Teacher.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[1].Id, 1)]), Json.Options);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    private static async Task<QuizImageDto> UploadImageAsync(Setup s)
+    {
+        using var form = new MultipartFormDataContent { { new ByteArrayContent(Png), "file", "karte.png" } };
+        var res = await s.Teacher.PostAsync($"/api/v1/courses/{s.CourseId}/quiz-images", form);
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return (await res.Content.ReadFromJsonAsync<QuizImageDto>(Json.Options))!;
+    }
+
+    [Fact]
+    public async Task Datei_Audio_und_Bildfrage_Abgabe_mit_Dateien_Bewertung_und_Aufraeumen()
+    {
+        var s = await CourseAsync();
+        var image = await UploadImageAsync(s);
+        var quiz = await CreateAsync(s, new QuizRequest("Hausaufgabe", null, true, null, true,
+        [
+            new QuestionInput(QuestionKind.SingleChoice, "Welche Stadt zeigt die Karte?", 1, [new("Mekka", true), new("Medina", false)], null, image.Id),
+            new QuestionInput(QuestionKind.FileUpload, "Lade deine Abschrift hoch.", 4, null, "Sauber und vollständig"),
+            new QuestionInput(QuestionKind.Audio, "Nimm Sure 1 auf.", 5, null, null),
+        ]));
+        Assert.Equal(10, quiz.MaxScore);
+
+        var anonymous = factory.CreateClient();
+        var shown = await anonymous.GetAsync(quiz.Questions[0].ImageUrl);
+        Assert.Equal(HttpStatusCode.OK, shown.StatusCode);
+        Assert.Equal("image/png", shown.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(quiz.Questions[0].ImageUrl!.Replace("sig=", "sig=x"))).StatusCode);
+
+        var (student, user) = await factory.RegisterStudentAsync("hausi" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, user.Username);
+        var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!;
+        var q = view.Questions;
+        Assert.NotNull(q[0].ImageUrl);
+        Assert.Null(q[1].ImageUrl);
+
+        MultipartFormDataContent Form(params (string Field, string Name, byte[] Content)[] files)
+        {
+            var form = new MultipartFormDataContent();
+            var answers = new[]
+            {
+                new { questionId = q[0].Id, optionIds = new[] { q[0].Options[0].Id }, text = (string?)null },
+                new { questionId = q[1].Id, optionIds = Array.Empty<Guid>(), text = (string?)null },
+                new { questionId = q[2].Id, optionIds = Array.Empty<Guid>(), text = (string?)null },
+            };
+            form.Add(new StringContent(System.Text.Json.JsonSerializer.Serialize(answers, Json.Options)), "answers");
+            foreach (var f in files) form.Add(new ByteArrayContent(f.Content), f.Field, f.Name);
+            return form;
+        }
+        string Field(Guid id) => "file_" + id.ToString("N");
+
+        // Falscher Dateityp bei Audio, Programme überhaupt nicht: nichts wird gespeichert.
+        using (var bad = Form((Field(q[2].Id), "aufnahme.pdf", [1, 2, 3])))
+            Assert.Equal(HttpStatusCode.BadRequest, (await student.PostAsync($"{Url(s, quiz.Id)}/submissions", bad)).StatusCode);
+        using (var exe = Form((Field(q[1].Id), "virus.exe", [1, 2, 3])))
+            Assert.Equal(HttpStatusCode.BadRequest, (await student.PostAsync($"{Url(s, quiz.Id)}/submissions", exe)).StatusCode);
+        Assert.Null((await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!.MySubmission);
+
+        using var good = Form((Field(q[1].Id), "abschrift.pdf", Encoding.ASCII.GetBytes("%PDF-1.4 test")), (Field(q[2].Id), "sure1.webm", [9, 8, 7, 6]));
+        var submit = await student.PostAsync($"{Url(s, quiz.Id)}/submissions", good);
+        Assert.True(submit.StatusCode == HttpStatusCode.OK, await submit.Content.ReadAsStringAsync());
+        var done = (await submit.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.Equal(SubmissionStatus.AwaitingReview, done.MySubmission!.Status);
+        Assert.Equal(1, done.MySubmission.Score);
+        var mine = done.MySubmission.Answers.Single(a => a.QuestionId == q[1].Id);
+        Assert.Equal("abschrift.pdf", mine.FileName);
+        Assert.Equal(13, mine.FileSize);
+        Assert.Equal("Sauber und vollständig", done.Questions[1].SampleAnswer);
+
+        var download = await anonymous.GetAsync(mine.FileUrl);
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("%PDF-1.4 test", await download.Content.ReadAsStringAsync());
+        var audio = done.MySubmission.Answers.Single(a => a.QuestionId == q[2].Id);
+        Assert.Equal("audio/webm", (await anonymous.GetAsync(audio.FileUrl)).Content.Headers.ContentType?.MediaType);
+
+        // Die Kursleitung sieht die Dateien und bewertet von Hand.
+        var sub = Assert.Single((await s.Teacher.GetFromJsonAsync<List<SubmissionDto>>($"{Url(s, quiz.Id)}/submissions", Json.Options))!);
+        Assert.NotNull(sub.Answers.Single(a => a.QuestionId == q[1].Id).FileUrl);
+        var grade = await s.Teacher.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[1].Id, 4), new(q[2].Id, 3)]), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, grade.StatusCode);
+        Assert.Equal(8, (await grade.Content.ReadFromJsonAsync<SubmissionDto>(Json.Options))!.Score);
+
+        // Kopie bekommt ein eigenes Bild, ohne Abgaben.
+        var copyRes = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/copy", new CopyCourseRequest("Kopie mit Bild", CourseAudience.Enrolled, []), Json.Options);
+        var copy = (await copyRes.Content.ReadFromJsonAsync<CourseDetailDto>(Json.Options))!;
+        var copiedQuizId = copy.Sections[0].Quizzes.Single().Id;
+        var copied = (await s.Teacher.GetFromJsonAsync<QuizDetailDto>($"/api/v1/courses/{copy.Id}/quizzes/{copiedQuizId}", Json.Options))!;
+        Assert.NotNull(copied.Questions[0].ImageId);
+        Assert.NotEqual(image.Id, copied.Questions[0].ImageId);
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync(copied.Questions[0].ImageUrl)).StatusCode);
+
+        // Quiz löschen: Bild und Abgabedateien sind weg, die Kopie behält ihr Bild.
+        Assert.Equal(HttpStatusCode.NoContent, (await s.Teacher.DeleteAsync(Url(s, quiz.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(quiz.Questions[0].ImageUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(mine.FileUrl)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync(copied.Questions[0].ImageUrl)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Fremdes_oder_unbekanntes_Bild_wird_abgelehnt_und_Bildupload_prueft_Typ()
+    {
+        var s = await CourseAsync();
+        var other = await CourseAsync();
+        var foreign = await UploadImageAsync(other);
+        var res = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes",
+            new QuizRequest("X", null, false, null, true, [new QuestionInput(QuestionKind.Text, "Frage?", 1, null, null, foreign.Id)]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        using var exe = new MultipartFormDataContent { { new ByteArrayContent([1, 2]), "file", "bild.exe" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await s.Teacher.PostAsync($"/api/v1/courses/{s.CourseId}/quiz-images", exe)).StatusCode);
+        var (student, user) = await factory.RegisterStudentAsync("img" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, user.Username);
+        using var png = new MultipartFormDataContent { { new ByteArrayContent(Png), "file", "karte.png" } };
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsync($"/api/v1/courses/{s.CourseId}/quiz-images", png)).StatusCode);
     }
 
     [Fact]

@@ -51,6 +51,7 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload; Bilder und PDFs in der Vorschau (PDF zum Blättern), Herunterladen | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
 | Quizze je Abschnitt: Single Choice, Multiple Choice, Wahr/Falsch, Textaufgabe; Pflicht oder freiwillig; mit oder ohne Frist; automatische und manuelle Bewertung | ✅ |
 | Quizfragen Lückentext, Zuordnung, Reihenfolge, Kurzantwort mit Musterlösung | ✅ |
+| Datei-Abgabe (Hausaufgabe), Audio-Antwort (Aufnahme im Browser oder Audiodatei), Bild-Frage (Bild an jeder Frage) | ✅ (Aufnahme nur im Browser; auf dem Handy Datei wählen) |
 | Aufgaben mit Frist, Datei- oder Textabgabe, Note und Feedback | ○ |
 | Fehlerprotokoll für Admins (wie DMZ Finanzen) | ✅ |
 | Abschlussprüfungen: Zeitlimit, Versuche, Fragenpool, Zufallsreihenfolge | ○ |
@@ -221,6 +222,11 @@ im verbundenen Modus entscheidet nur das Backend):
   gezeigt; volle Punkte nur bei ganz richtiger Reihenfolge, die Antwort muss vollständig sein),
   *Kurzantwort* (akzeptierte Schreibweisen; Treffer = volle Punkte, sonst bewertet die Kursleitung;
   Musterlösung nach der Abgabe). Vergleich ohne Groß-/Kleinschreibung, Leerraum zusammengezogen.
+  *Datei-Abgabe* und *Audio-Antwort*: Abgabe als `multipart/form-data` (Feld `answers` mit der JSON-Liste,
+  Dateien `file_<Fragen-ID>`), Dateien im Dateispeicher, Zugriff nur über signierte Adressen für die Person
+  selbst und Verwaltende; ohne Datei 0 Punkte, sonst Handbewertung. *Bild-Frage*: Bilder (PNG/JPEG/WebP bis
+  5 MB) werden vorab am Kurs hochgeladen (`POST /courses/{id}/quiz-images`) und an Fragen gehängt; nicht mehr
+  verwendete Bilder werden beim Speichern, Quiz-/Abschnitts-/Kurslöschen entfernt, Kopien bekommen eigene Bilder.
   Lösungen (Lücken, Kurzantwort, rechte Seite der Zuordnung, richtige Reihenfolge) liefert die API
   erst nach der eigenen Abgabe oder an Verwaltende; die rechten Seiten kommen vorab getrennt und
   alphabetisch (`choices`). Von Hand bewertbar sind nur Textaufgabe und Kurzantwort. Nach
@@ -304,6 +310,7 @@ Health: `/health/live`, `/health/ready` (mit Datenbank).
 | Material | `POST /courses/{id}/sections/{sectionId}/materials`, `POST …/materials/files` (multipart), `PUT …/materials/order`, `PUT/DELETE …/materials/{materialId}`, `GET …/materials/{materialId}/link`, `GET /files/{materialId}?exp&sig` |
 | Kursbanner | `PUT /courses/{id}/banner`, `POST/DELETE /courses/{id}/banner/image`, `GET /banners/{courseId}?exp&sig` |
 | Quizze | `POST /courses/{id}/sections/{sectionId}/quizzes`, `GET/PUT/DELETE /courses/{id}/quizzes/{quizId}`, `POST/GET /courses/{id}/quizzes/{quizId}/submissions`, `PUT …/submissions/{submissionId}/grades` |
+| Quiz-Dateien | `POST /courses/{id}/quiz-images`, `GET /quiz-images/{id}?exp&sig`, `GET /quiz-files/{answerId}?exp&sig` |
 | Hinweise und Fristen | `GET /agenda`, `GET/POST /courses/{id}/notices`, `GET/POST /circles/{id}/notices`, `PUT/DELETE /notices/{id}` (`PUT` mit `If-Match`) |
 | Teilnehmer-Vorschläge | `GET /users/search?q=` (Lehrkraft, Admin; mit `circleId`, `circleName`, `circleStatus`) |
 | Fehlerprotokoll | `POST /client-errors` (angemeldet), `GET/DELETE /client-errors` (Admin) |
@@ -459,6 +466,7 @@ Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-mo
 | Layout-Wächter: alle Hauptansichten je Rolle bei 1280 px, 1000 px und Handy; nichts ragt aus dem Fenster, kein Text abgeschnitten | Playwright | `mobile/e2e/layout.spec.ts` |
 | Material: PDF hochladen, in der Vorschau blättern, herunterladen | Playwright | `mobile/e2e/material.spec.ts` |
 | Navigation: Kursadresse mit Name und ID (Direktaufruf, Neuladen, reine ID), Zurück-Pfeil, Seitenleiste auf/zu, Reiter, Kacheln/Liste | Playwright | `mobile/e2e/navigation.spec.ts` |
+| Quiz: Datei-Abgabe und Bild-Frage gegen echtes Backend | Playwright | `mobile/e2e/quiz-files.spec.ts` |
 | Hinweise: Lehrkraft schreibt Hinweis mit Termin, Schüler·in sieht ihn in der Übersicht | Playwright | `mobile/e2e/notices.spec.ts` |
 | Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
 | API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |

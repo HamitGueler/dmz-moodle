@@ -447,6 +447,21 @@ namespace DmzMoodle.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("FileContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FileKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<long?>("FileSize")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("Points")
                         .HasColumnType("int");
 
@@ -473,6 +488,46 @@ namespace DmzMoodle.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("QuizAnswers");
+                });
+
+            modelBuilder.Entity("DmzMoodle.Api.Data.QuizImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId");
+
+                    b.ToTable("QuizImages");
                 });
 
             modelBuilder.Entity("DmzMoodle.Api.Data.QuizOption", b =>
@@ -508,6 +563,9 @@ namespace DmzMoodle.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ImageId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Kind")
                         .HasColumnType("int");
 
@@ -530,6 +588,8 @@ namespace DmzMoodle.Api.Data.Migrations
                         .HasColumnType("nvarchar(4000)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ImageId");
 
                     b.HasIndex("QuizId", "Position");
 
@@ -779,6 +839,15 @@ namespace DmzMoodle.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DmzMoodle.Api.Data.QuizImage", b =>
+                {
+                    b.HasOne("DmzMoodle.Api.Data.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DmzMoodle.Api.Data.QuizOption", b =>
                 {
                     b.HasOne("DmzMoodle.Api.Data.QuizQuestion", null)
@@ -790,6 +859,11 @@ namespace DmzMoodle.Api.Data.Migrations
 
             modelBuilder.Entity("DmzMoodle.Api.Data.QuizQuestion", b =>
                 {
+                    b.HasOne("DmzMoodle.Api.Data.QuizImage", null)
+                        .WithMany()
+                        .HasForeignKey("ImageId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DmzMoodle.Api.Data.Quiz", null)
                         .WithMany("Questions")
                         .HasForeignKey("QuizId")

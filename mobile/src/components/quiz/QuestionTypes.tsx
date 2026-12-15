@@ -6,14 +6,15 @@ import { HStack } from '../ui/hstack';
 import { Icon } from '../ui/icon';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
-import type { Answer, Question } from '../../data/types';
+import type { Answer, Question, UploadFile } from '../../data/types';
+import { FileAnswer, FileAnswerInput } from './media';
 import { GAP, normalize, parseGapAnswers, parseMatches, splitPair } from '../../domain/scoring';
 import { limits } from '../../domain/validation';
 
-export type Draft = { optionIds: string[]; text: string };
+export type Draft = { optionIds: string[]; text: string; file?: UploadFile };
 
 /** Fragetypen mit eigener Eingabe (Lückentext, Zuordnung, Reihenfolge, Kurzantwort); Auswahl und Text bleiben im Quiz-Bildschirm. */
-export const hasOwnInput = (q: Question) => q.kind === 'Cloze' || q.kind === 'Matching' || q.kind === 'Ordering' || q.kind === 'ShortAnswer';
+export const hasOwnInput = (q: Question) => q.kind === 'Cloze' || q.kind === 'Matching' || q.kind === 'Ordering' || q.kind === 'ShortAnswer' || q.kind === 'FileUpload' || q.kind === 'Audio';
 
 /** Beantwortet? Die gezeigte Reihenfolge zählt bei „Reihenfolge“ immer als Antwort. */
 export function isAnswered(q: Question, d?: Draft): boolean {
@@ -27,9 +28,22 @@ export function isAnswered(q: Question, d?: Draft): boolean {
       return Object.values(parseMatches(d?.text)).some(Boolean);
     case 'Ordering':
       return true;
+    case 'FileUpload':
+    case 'Audio':
+      return !!d?.file;
     default:
       return (d?.optionIds.length ?? 0) > 0;
   }
+}
+
+/** Dateien der Antworten für das Absenden, je Frage. */
+export function toUploads(questions: Question[], drafts: Record<string, Draft>): Record<string, UploadFile> {
+  const files: Record<string, UploadFile> = {};
+  for (const q of questions) {
+    const file = drafts[q.id]?.file;
+    if (file && (q.kind === 'FileUpload' || q.kind === 'Audio')) files[q.id] = file;
+  }
+  return files;
 }
 
 /** Antwort für das Absenden: bei „Reihenfolge“ ohne Eingriff die gezeigte Reihenfolge. */
@@ -41,6 +55,8 @@ export function toAnswerInput(q: Question, d?: Draft) {
 /** Eingabe für die neuen Fragetypen. */
 export function AnswerInput({ question: q, index, draft, onChange }: { question: Question; index: number; draft?: Draft; onChange: (d: Draft) => void }) {
   const current: Draft = draft ?? { optionIds: [], text: '' };
+  if (q.kind === 'FileUpload' || q.kind === 'Audio')
+    return <FileAnswerInput audio={q.kind === 'Audio'} file={current.file} onChange={(file) => onChange({ optionIds: [], text: '', file })} />;
   if (q.kind === 'ShortAnswer')
     return <TextField label="Deine Antwort" value={current.text} maxLength={limits.answerTextMax} onChangeText={(text) => onChange({ optionIds: [], text })} />;
 
@@ -180,6 +196,27 @@ export function AnswerDetail({ question: q, answer }: { question: Question; answ
             </Row>
           );
         })}
+      </VStack>
+    );
+  }
+  if (q.kind === 'FileUpload' || q.kind === 'Audio') {
+    return (
+      <VStack className="gap-2">
+        {answer ? (
+          answer.fileName ? (
+            <FileAnswer name={answer.fileName} size={answer.fileSize} url={answer.fileUrl} audio={q.kind === 'Audio'} />
+          ) : (
+            <Text className="text-typography-700">(keine Datei abgegeben)</Text>
+          )
+        ) : (
+          <Text className="text-typography-700">{q.kind === 'Audio' ? 'Teilnehmende nehmen eine Audio-Antwort auf oder laden eine Audiodatei hoch; du bewertest sie selbst.' : 'Teilnehmende laden eine Datei hoch; du bewertest sie selbst.'}</Text>
+        )}
+        {!!q.sampleAnswer && (
+          <>
+            <Text size="sm" bold className="text-typography-700">Hinweis zur Bewertung</Text>
+            <Text className="text-typography-700">{q.sampleAnswer}</Text>
+          </>
+        )}
       </VStack>
     );
   }

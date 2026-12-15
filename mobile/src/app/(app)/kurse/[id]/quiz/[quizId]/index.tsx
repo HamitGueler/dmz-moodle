@@ -7,7 +7,8 @@ import { ConfirmDialog, useNotify } from '../../../../../../components/feedback'
 import { TextField } from '../../../../../../components/fields';
 import { Banner, Panel, Screen } from '../../../../../../components/Layout';
 import { ChoiceOption } from '../../../../../../components/quiz/ChoiceOption';
-import { AnswerDetail, AnswerInput, hasOwnInput, isAnswered, toAnswerInput, type Draft } from '../../../../../../components/quiz/QuestionTypes';
+import { QuestionImage } from '../../../../../../components/quiz/media';
+import { AnswerDetail, AnswerInput, hasOwnInput, isAnswered, toAnswerInput, toUploads, type Draft } from '../../../../../../components/quiz/QuestionTypes';
 import { ErrorState, LoadingList } from '../../../../../../components/states';
 import { Heading } from '../../../../../../components/ui/heading';
 import { HStack } from '../../../../../../components/ui/hstack';
@@ -86,6 +87,7 @@ function QuestionCard({ index, question, children }: { index: number; question: 
         <Heading size="sm" className="text-typography-900">{question.prompt}</Heading>
         {question.kind === 'MultipleChoice' && <Text size="sm" className="text-typography-500">Mehrere Antworten können richtig sein.</Text>}
       </VStack>
+      {!!question.imageUrl && <QuestionImage url={question.imageUrl} label={`Bild zu Frage ${index + 1}`} />}
       {children}
     </Panel>
   );
@@ -117,6 +119,7 @@ function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) 
       await actions.submit.mutateAsync({
         quizId: quiz.id,
         answers: quiz.questions.map((x) => toAnswerInput(x, draft[x.id])),
+        files: toUploads(quiz.questions, draft),
       });
       notify('success', 'Erfolgreich abgegeben', 'Deine Antworten sind gespeichert.');
     } catch (e) {

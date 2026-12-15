@@ -15,6 +15,8 @@ import type { QuestionKind, QuizDetail, QuizInput } from '../../data/types';
 import { questionKindLabel, splitDateTime } from '../../domain/format';
 import { limits, parseDue, questionError, quizTitleError } from '../../domain/validation';
 
+import { isFileKind, isManualKind } from '../../domain/scoring';
+import { QuestionImagePicker } from './QuestionImagePicker';
 import { initialOptions, isSolutionKind, newKey as key, optionsToSend, SolutionFields, type OptionDraft, type QuestionDraft } from './QuestionAuthoring';
 
 const trueFalse = (correctIsTrue: boolean): OptionDraft[] => [
@@ -24,8 +26,8 @@ const trueFalse = (correctIsTrue: boolean): OptionDraft[] => [
 
 function newQuestion(kind: QuestionKind = 'SingleChoice'): QuestionDraft {
   const options =
-    kind === 'TrueFalse' ? trueFalse(true) : kind === 'Text' ? [] : isSolutionKind(kind) ? initialOptions(kind) : [{ key: key(), text: '', correct: true }, { key: key(), text: '', correct: false }];
-  return { key: key(), kind, prompt: '', points: kind === 'Text' ? '3' : '1', options, sampleAnswer: '' };
+    kind === 'TrueFalse' ? trueFalse(true) : kind === 'Text' || isFileKind(kind) ? [] : isSolutionKind(kind) ? initialOptions(kind) : [{ key: key(), text: '', correct: true }, { key: key(), text: '', correct: false }];
+  return { key: key(), kind, prompt: '', points: kind === 'Text' || kind === 'FileUpload' || kind === 'Audio' ? '3' : '1', options, sampleAnswer: '', imageId: null, imageUrl: null };
 }
 
 function fromQuiz(q: QuizDetail): QuestionDraft[] {
@@ -36,10 +38,12 @@ function fromQuiz(q: QuizDetail): QuestionDraft[] {
     points: String(x.points),
     options: x.options.map((o) => ({ key: key(), text: o.text, correct: !!o.isCorrect })),
     sampleAnswer: x.sampleAnswer ?? '',
+    imageId: x.imageId,
+    imageUrl: x.imageUrl,
   }));
 }
 
-const kindOptions = (['SingleChoice', 'MultipleChoice', 'TrueFalse', 'Text', 'Cloze', 'Matching', 'Ordering', 'ShortAnswer'] as const).map((k) => ({
+const kindOptions = (['SingleChoice', 'MultipleChoice', 'TrueFalse', 'Text', 'Cloze', 'Matching', 'Ordering', 'ShortAnswer', 'FileUpload', 'Audio'] as const).map((k) => ({
   value: k,
   label: questionKindLabel[k],
   description: {
@@ -51,6 +55,8 @@ const kindOptions = (['SingleChoice', 'MultipleChoice', 'TrueFalse', 'Text', 'Cl
     Matching: 'Paare zuordnen; wird automatisch bewertet, anteilig nach richtigen Paaren.',
     Ordering: 'Einträge in die richtige Reihenfolge bringen; volle Punkte nur bei ganz richtiger Reihenfolge.',
     ShortAnswer: 'Kurze Antwort; passt sie zu einer akzeptierten Schreibweise, gibt es volle Punkte, sonst bewertest du selbst.',
+    FileUpload: 'Hausaufgabe: Teilnehmende laden eine Datei hoch; du bewertest sie selbst.',
+    Audio: 'Teilnehmende nehmen eine Audio-Antwort auf oder laden eine Audiodatei hoch; du bewertest sie selbst.',
   }[k],
 }));
 
@@ -91,8 +97,9 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
         kind: q.kind,
         prompt: q.prompt.trim(),
         points: Number(q.points),
-        options: q.kind === 'Text' ? [] : optionsToSend(q),
-        sampleAnswer: q.kind === 'Text' || q.kind === 'ShortAnswer' ? q.sampleAnswer.trim() || null : null,
+        options: q.kind === 'Text' || isFileKind(q.kind) ? [] : optionsToSend(q),
+        sampleAnswer: isManualKind(q.kind) ? q.sampleAnswer.trim() || null : null,
+        imageId: q.imageId,
       }));
       next.questions ??= input.questions.map((q, i) => questionError(i + 1, q.kind, q.prompt, Number.isFinite(q.points) ? q.points : -1, q.options ?? [])).find(Boolean);
     }
@@ -199,7 +206,7 @@ function QuestionEditor({
     const options =
       kind === 'TrueFalse'
         ? trueFalse(true)
-        : kind === 'Text'
+        : kind === 'Text' || isFileKind(kind)
           ? []
           : isSolutionKind(kind)
             ? isSolutionKind(q.kind) && q.kind !== 'Cloze' && kind !== 'Cloze' ? q.options.map((o) => ({ ...o, correct: true })) : newQuestion(kind).options
@@ -277,7 +284,20 @@ function QuestionEditor({
         </VStack>
       )}
 
+      <QuestionImagePicker n={n} imageUrl={q.imageUrl} onChange={(image) => onChange({ imageId: image?.id ?? null, imageUrl: image?.url ?? null })} />
+
       {isSolutionKind(q.kind) && <SolutionFields question={q} n={n} onChange={onChange} />}
+
+      {(q.kind === 'FileUpload' || q.kind === 'Audio') && (
+        <TextField
+          label="Hinweis zur Bewertung (optional)"
+          hint="Sehen Teilnehmende erst nach ihrer Abgabe."
+          value={q.sampleAnswer}
+          onChangeText={(sampleAnswer) => onChange({ sampleAnswer })}
+          maxLength={limits.answerTextMax}
+          multiline
+        />
+      )}
 
       {q.kind === 'Text' && (
         <TextField

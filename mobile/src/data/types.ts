@@ -68,7 +68,7 @@ export type Section = { id: string; title: string; summary: string; position: nu
 export type Banner = { color: string | null; imageUrl: string | null };
 
 // ---------- Quizze ----------
-export type QuestionKind = 'SingleChoice' | 'MultipleChoice' | 'TrueFalse' | 'Text' | 'Cloze' | 'Matching' | 'Ordering' | 'ShortAnswer';
+export type QuestionKind = 'SingleChoice' | 'MultipleChoice' | 'TrueFalse' | 'Text' | 'Cloze' | 'Matching' | 'Ordering' | 'ShortAnswer' | 'FileUpload' | 'Audio';
 export type SubmissionStatus = 'AwaitingReview' | 'Graded';
 export type SubmissionSummary = { status: SubmissionStatus; score: number; maxScore: number; submittedAt: string };
 export type QuizSummary = {
@@ -87,8 +87,22 @@ export type QuizSummary = {
 /** isCorrect nur für Verwaltende oder nach der eigenen Abgabe, sonst null. */
 export type QuizOption = { id: string; text: string; isCorrect: boolean | null };
 /** choices: bei Zuordnung die rechten Seiten, alphabetisch (verrät die Paare nicht). */
-export type Question = { id: string; kind: QuestionKind; prompt: string; points: number; options: QuizOption[]; sampleAnswer: string | null; choices: string[] };
-export type Answer = { questionId: string; optionIds: string[]; text: string | null; points: number | null };
+export type Question = {
+  id: string;
+  kind: QuestionKind;
+  prompt: string;
+  points: number;
+  options: QuizOption[];
+  sampleAnswer: string | null;
+  choices: string[];
+  /** Bild zur Frage (Bild-Frage): signierte Adresse, null = kein Bild. */
+  imageId: string | null;
+  imageUrl: string | null;
+};
+/** Hochgeladenes Bild für eine Frage; mit der Frage speichern (imageId). */
+export type QuizImage = { id: string; url: string; fileName: string };
+/** Datei-Abgabe und Audio-Antwort: fileUrl nur für die Person selbst und Verwaltende. */
+export type Answer = { questionId: string; optionIds: string[]; text: string | null; points: number | null; fileName: string | null; fileSize: number | null; fileUrl: string | null };
 export type Submission = {
   id: string;
   userId: string;
@@ -120,7 +134,7 @@ export type QuizDetail = {
   mySubmission: Submission | null;
   version: string;
 };
-export type QuestionInput = { kind: QuestionKind; prompt: string; points: number; options?: { text: string; correct: boolean }[]; sampleAnswer?: string | null };
+export type QuestionInput = { kind: QuestionKind; prompt: string; points: number; options?: { text: string; correct: boolean }[]; sampleAnswer?: string | null; imageId?: string | null };
 /** questions null = Fragen unverändert lassen. */
 export type QuizInput = { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: QuestionInput[] | null };
 export type AnswerInput = { questionId: string; optionIds?: string[]; text?: string };

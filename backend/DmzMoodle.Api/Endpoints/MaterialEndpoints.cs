@@ -209,13 +209,18 @@ public static class MaterialEndpoints
         if (exp is null || !links.IsValid(materialId, exp.Value, sig)) return Problems.NotFound("Datei nicht gefunden oder Link abgelaufen.");
         var material = await db.Materials.AsNoTracking().FirstOrDefaultAsync(m => m.Id == materialId && m.Kind == MaterialKind.File, ct);
         if (material?.StorageKey is null) return Problems.NotFound("Datei nicht gefunden oder Link abgelaufen.");
-        var stream = await files.OpenAsync(material.StorageKey, ct);
-        if (stream is null) return Problems.NotFound("Datei nicht gefunden oder Link abgelaufen.");
+        return await ServeAsync(http, files, material.StorageKey, material.ContentType ?? "application/octet-stream", material.FileName ?? "datei", ct)
+            ?? Problems.NotFound("Datei nicht gefunden oder Link abgelaufen.");
+    }
 
-        var contentType = material.ContentType ?? "application/octet-stream";
+    /// <summary>Datei ausliefern; null, wenn sie im Speicher fehlt. Hochgeladene Inhalte laufen nie als aktive Seite.</summary>
+    internal static async Task<IResult?> ServeAsync(HttpContext http, IFileStore files, string storageKey, string contentType, string fileName, CancellationToken ct)
+    {
+        var stream = await files.OpenAsync(storageKey, ct);
+        if (stream is null) return null;
         var inline = InlinePrefixes.Any(p => contentType.StartsWith(p, StringComparison.Ordinal));
         var disposition = new ContentDispositionHeaderValue(inline ? "inline" : "attachment");
-        disposition.SetHttpFileName(material.FileName ?? "datei");
+        disposition.SetHttpFileName(fileName);
         var headers = http.Response.Headers;
         headers.ContentDisposition = disposition.ToString();
         headers.XContentTypeOptions = "nosniff";

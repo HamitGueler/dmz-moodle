@@ -15,7 +15,10 @@ public static class QuestionScoring
     public const char PairSeparator = '\t';
 
     /// <summary>Kann die Lehrkraft Punkte von Hand vergeben?</summary>
-    public static bool IsManual(QuestionKind kind) => kind is QuestionKind.Text or QuestionKind.ShortAnswer;
+    public static bool IsManual(QuestionKind kind) => kind is QuestionKind.Text or QuestionKind.ShortAnswer or QuestionKind.FileUpload or QuestionKind.Audio;
+
+    /// <summary>Antwort ist eine hochgeladene Datei.</summary>
+    public static bool IsFile(QuestionKind kind) => kind is QuestionKind.FileUpload or QuestionKind.Audio;
 
     /// <summary>Nur bei diesen Typen gibt es Optionen mit Lösungen, die verborgen bleiben müssen.</summary>
     public static bool HidesOptionText(QuestionKind kind) => kind is QuestionKind.Cloze or QuestionKind.ShortAnswer;
@@ -71,6 +74,9 @@ public static class QuestionScoring
         switch (kind)
         {
             case QuestionKind.Text:
+            case QuestionKind.FileUpload:
+            case QuestionKind.Audio:
+                // Bei Dateiantworten steht im Text der Dateiname; ohne Datei gibt es 0 Punkte.
                 return string.IsNullOrWhiteSpace(text) ? 0 : null;
             case QuestionKind.ShortAnswer:
                 if (string.IsNullOrWhiteSpace(text)) return 0;

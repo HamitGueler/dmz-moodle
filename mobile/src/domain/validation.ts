@@ -53,7 +53,7 @@ export function questionError(position: number, kind: QuestionKind, prompt: stri
   if (!p) return prefix + 'Bitte eine Frage eingeben.';
   if (p.length > limits.questionPromptMax) return prefix + `Die Frage darf höchstens ${limits.questionPromptMax} Zeichen haben.`;
   if (!Number.isInteger(points) || points < 0 || points > limits.pointsMax) return prefix + `Punkte müssen zwischen 0 und ${limits.pointsMax} liegen.`;
-  if (kind === 'Text') return options.length === 0 ? undefined : prefix + 'Textaufgaben haben keine Antwortoptionen.';
+  if (kind === 'Text' || kind === 'FileUpload' || kind === 'Audio') return options.length === 0 ? undefined : prefix + 'Diese Frage hat keine Antwortoptionen.';
   if (options.some((o) => !o.text.trim())) return prefix + 'Bitte alle Antwortoptionen ausfüllen.';
   if (options.some((o) => o.text.trim().length > limits.optionTextMax)) return prefix + `Eine Antwort darf höchstens ${limits.optionTextMax} Zeichen haben.`;
   if (kind === 'Cloze' || kind === 'Matching' || kind === 'Ordering' || kind === 'ShortAnswer') {
@@ -203,6 +203,13 @@ export function fileError(fileName: string, size: number): string | undefined {
   if (size > limits.fileMaxBytes) return 'Die Datei ist zu groß (höchstens 50 MB).';
   if (!contentTypeFor(fileName)) return 'Dieser Dateityp wird nicht unterstützt. Erlaubt sind PDF, Bilder, Audio, Video und Office-Dokumente.';
   return undefined;
+}
+
+/** Audio-Antworten: nur Audiodateien (Aufnahme als WebM oder hochgeladen). */
+export function audioAnswerError(fileName: string, size: number): string | undefined {
+  const problem = fileError(fileName, size);
+  if (problem) return problem;
+  return /\.(mp3|m4a|wav|ogg|webm)$/i.test(fileName) ? undefined : 'Bitte eine Audiodatei (MP3, M4A, WAV, OGG, WebM) wählen.';
 }
 
 export const isCommunityCode = (value: string) => /^\d{4}$/.test(value);

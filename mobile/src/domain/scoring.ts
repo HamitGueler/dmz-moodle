@@ -16,7 +16,9 @@ export const PAIR_SEP = '\t';
 
 export type ScoringOption = { id: string; text: string; isCorrect: boolean };
 
-export const isManualKind = (kind: QuestionKind) => kind === 'Text' || kind === 'ShortAnswer';
+export const isManualKind = (kind: QuestionKind) => kind === 'Text' || kind === 'ShortAnswer' || kind === 'FileUpload' || kind === 'Audio';
+/** Antwort ist eine hochgeladene Datei (Datei-Abgabe, Audio-Antwort). */
+export const isFileKind = (kind: QuestionKind) => kind === 'FileUpload' || kind === 'Audio';
 
 export function countGaps(prompt: string): number {
   return prompt.split(GAP).length - 1;
@@ -62,6 +64,9 @@ const variants = (text: string) => text.split('|').map(normalize).filter(Boolean
 export function scoreAnswer(kind: QuestionKind, points: number, options: ScoringOption[], selected: string[], text: string | null): number | null {
   switch (kind) {
     case 'Text':
+    case 'FileUpload':
+    case 'Audio':
+      // Bei Dateiantworten steht im Text der Dateiname; ohne Datei gibt es 0 Punkte.
       return text?.trim() ? null : 0;
     case 'ShortAnswer':
       if (!text?.trim()) return 0;

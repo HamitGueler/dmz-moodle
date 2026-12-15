@@ -82,6 +82,15 @@ public sealed class FileLinks(SigningKey signingKey, TimeProvider time)
 
     public string CreateBanner(Guid courseId) => Link("banners", courseId, BannerLifetime);
 
+    /// <summary>Bild zu einer Quizfrage; Antwortdatei einer Abgabe.</summary>
+    public string CreateQuizImage(Guid imageId) => Link("quiz-images", imageId, Lifetime);
+
+    public string CreateQuizFile(Guid answerId) => Link("quiz-files", answerId, Lifetime);
+
+    public bool IsValidQuizImage(Guid imageId, long expires, string? signature) => Check("quiz-images", imageId, expires, signature);
+
+    public bool IsValidQuizFile(Guid answerId, long expires, string? signature) => Check("quiz-files", answerId, expires, signature);
+
     public bool IsValid(Guid materialId, long expires, string? signature) => Check("files", materialId, expires, signature);
 
     public bool IsValidBanner(Guid courseId, long expires, string? signature) => Check("banners", courseId, expires, signature);

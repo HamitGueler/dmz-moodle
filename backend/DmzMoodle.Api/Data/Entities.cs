@@ -122,7 +122,22 @@ public sealed class QuizQuestion
     public int Position { get; set; }
     /// <summary>Musterlösung für Textaufgaben (nur für Lehrkräfte und nach der Abgabe sichtbar).</summary>
     public string? SampleAnswer { get; set; }
+    /// <summary>Bild zur Frage (Bild-Frage); null = kein Bild.</summary>
+    public Guid? ImageId { get; set; }
     public List<QuizOption> Options { get; set; } = [];
+}
+
+/// <summary>Bild zu einer Quizfrage. Hängt am Kurs; Datei im Dateispeicher, Typ aus der Endung.</summary>
+public sealed class QuizImage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CourseId { get; set; }
+    public required string StorageKey { get; set; }
+    public required string FileName { get; set; }
+    public required string ContentType { get; set; }
+    public long Size { get; set; }
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class QuizOption
@@ -164,6 +179,11 @@ public sealed class QuizAnswer
     public string? Text { get; set; }
     /// <summary>null = noch nicht bewertet (Textaufgabe).</summary>
     public int? Points { get; set; }
+    /// <summary>Datei-Abgabe und Audio-Antwort: Datei im Dateispeicher.</summary>
+    public string? FileKey { get; set; }
+    public string? FileName { get; set; }
+    public string? FileContentType { get; set; }
+    public long? FileSize { get; set; }
 }
 
 /// <summary>Fehler aus den Apps (zentrales Fehlerprotokoll, README Abschnitt 8). Bereinigt gespeichert.</summary>

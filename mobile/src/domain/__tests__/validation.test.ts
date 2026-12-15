@@ -61,11 +61,18 @@ describe('Eingaberegeln', () => {
     expect(v.questionError(1, 'SingleChoice', '', 1, [])).toMatch(/Bitte eine Frage/);
   });
 
-  it('Automatische Bewertung: alles oder nichts', () => {
-    expect(v.autoScore('MultipleChoice', 2, ['a', 'b'], ['b', 'a'])).toBe(2);
-    expect(v.autoScore('MultipleChoice', 2, ['a', 'b'], ['a'])).toBe(0);
-    expect(v.autoScore('MultipleChoice', 2, ['a'], ['a', 'c'])).toBe(0);
-    expect(v.autoScore('Text', 3, [], [])).toBeNull();
+  it('Fragetypen Lückentext, Zuordnung, Reihenfolge und Kurzantwort werden geprüft', () => {
+    const o = (...t: string[]) => t.map((text) => ({ text, correct: false }));
+    expect(v.questionError(1, 'Cloze', 'Das ___ ist das erste, das ___ das letzte.', 1, o('Fajr', 'Isha'))).toBeUndefined();
+    expect(v.questionError(1, 'Cloze', 'Ohne Lücke', 1, o('x'))).toMatch(/Lücke/);
+    expect(v.questionError(1, 'Cloze', '___ und ___', 1, o('x'))).toMatch(/2 Lücken/);
+    expect(v.questionError(1, 'Matching', 'Ordne zu', 1, o('a	b', 'c	d'))).toBeUndefined();
+    expect(v.questionError(1, 'Matching', 'Ordne zu', 1, o('a	b'))).toMatch(/Paar/);
+    expect(v.questionError(1, 'Matching', 'Ordne zu', 1, o('a	b', 'ohne'))).toMatch(/linke und eine rechte/);
+    expect(v.questionError(1, 'Ordering', 'Sortiere', 1, o('1', '2'))).toBeUndefined();
+    expect(v.questionError(1, 'Ordering', 'Sortiere', 1, o('1'))).toMatch(/zwei/);
+    expect(v.questionError(1, 'ShortAnswer', 'Wie?', 1, o('x'))).toBeUndefined();
+    expect(v.questionError(1, 'ShortAnswer', 'Wie?', 1, [])).toMatch(/akzeptierte/);
   });
 
   it('Frist in deutscher Zeit (Sommer- und Winterzeit)', () => {

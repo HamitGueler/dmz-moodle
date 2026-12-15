@@ -68,7 +68,7 @@ export type Section = { id: string; title: string; summary: string; position: nu
 export type Banner = { color: string | null; imageUrl: string | null };
 
 // ---------- Quizze ----------
-export type QuestionKind = 'SingleChoice' | 'MultipleChoice' | 'TrueFalse' | 'Text';
+export type QuestionKind = 'SingleChoice' | 'MultipleChoice' | 'TrueFalse' | 'Text' | 'Cloze' | 'Matching' | 'Ordering' | 'ShortAnswer';
 export type SubmissionStatus = 'AwaitingReview' | 'Graded';
 export type SubmissionSummary = { status: SubmissionStatus; score: number; maxScore: number; submittedAt: string };
 export type QuizSummary = {
@@ -86,7 +86,8 @@ export type QuizSummary = {
 };
 /** isCorrect nur für Verwaltende oder nach der eigenen Abgabe, sonst null. */
 export type QuizOption = { id: string; text: string; isCorrect: boolean | null };
-export type Question = { id: string; kind: QuestionKind; prompt: string; points: number; options: QuizOption[]; sampleAnswer: string | null };
+/** choices: bei Zuordnung die rechten Seiten, alphabetisch (verrät die Paare nicht). */
+export type Question = { id: string; kind: QuestionKind; prompt: string; points: number; options: QuizOption[]; sampleAnswer: string | null; choices: string[] };
 export type Answer = { questionId: string; optionIds: string[]; text: string | null; points: number | null };
 export type Submission = {
   id: string;

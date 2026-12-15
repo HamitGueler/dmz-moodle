@@ -39,6 +39,79 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     private static string Url(Setup s, Guid quizId) => $"/api/v1/courses/{s.CourseId}/quizzes/{quizId}";
 
     [Fact]
+    public async Task Neue_Fragetypen_verbergen_Loesungen_und_bewerten_automatisch()
+    {
+        var s = await CourseAsync();
+        var quiz = await CreateAsync(s, new QuizRequest("Gemischt", null, false, null, true,
+        [
+            new QuestionInput(QuestionKind.Cloze, "Das ___ ist das erste, das ___ das letzte Gebet.", 4, [new("Fajr|Subh", false), new("Isha", false)], null),
+            new QuestionInput(QuestionKind.Matching, "Ordne zu", 3, [new("Fajr\t2", false), new("Dhuhr\t4", false), new("Maghrib\t3", false)], null),
+            new QuestionInput(QuestionKind.Ordering, "Sortiere die Säulen", 2, [new("Schahada", false), new("Salah", false), new("Zakah", false)], null),
+            new QuestionInput(QuestionKind.ShortAnswer, "Arabisch für Gebet?", 2, [new("Salah|Salat", false)], "Salah"),
+        ]));
+        Assert.Equal(11, quiz.MaxScore);
+        // Lehrkraft sieht alles.
+        Assert.Equal("Fajr|Subh", quiz.Questions[0].Options[0].Text);
+
+        var (student, user) = await factory.RegisterStudentAsync("neu" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, user.Username);
+        var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!;
+        var q = view.Questions;
+        // Lösungen bleiben verborgen: keine Lückenlösungen, nur linke Seiten, rechte Seiten getrennt.
+        Assert.All(q[0].Options, o => Assert.Equal(string.Empty, o.Text));
+        Assert.Equal(["Dhuhr", "Fajr", "Maghrib"], q[1].Options.Select(o => o.Text).Order().ToArray());
+        Assert.Equal(["2", "3", "4"], q[1].Choices);
+        Assert.All(q[3].Options, o => Assert.Equal(string.Empty, o.Text));
+        Assert.Null(q[3].SampleAnswer);
+
+        string Pair(string left, string right) => $"\"{q[1].Options.First(o => o.Text == left).Id}\":\"{right}\"";
+        var correctOrder = quiz.Questions[2].Options.Select(o => o.Id).ToList();
+        var answers = new List<AnswerInput>
+        {
+            new(q[0].Id, null, "[\"subh\",\"falsch\"]"),                                        // 1 von 2: 2 von 4
+            new(q[1].Id, null, "{" + Pair("Fajr", "2") + "," + Pair("Dhuhr", "4") + "," + Pair("Maghrib", "4") + "}"), // 2 von 3: 2 von 3
+            new(q[2].Id, correctOrder, null),                                                  // ganz richtig: 2
+            new(q[3].Id, null, "Gebet"),                                                       // kein Treffer: Handbewertung
+        };
+        var submit = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest(answers), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
+        var done = (await submit.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.Equal(SubmissionStatus.AwaitingReview, done.MySubmission!.Status);
+        Assert.Equal(2 + 2 + 2, done.MySubmission.Score);
+        // Nach der Abgabe: Lösungen sichtbar.
+        Assert.Equal("Fajr|Subh", done.Questions[0].Options[0].Text);
+        Assert.Equal("Salah", done.Questions[3].SampleAnswer);
+
+        var sub = Assert.Single((await s.Teacher.GetFromJsonAsync<List<SubmissionDto>>($"{Url(s, quiz.Id)}/submissions", Json.Options))!);
+        var grade = await s.Teacher.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[3].Id, 1)]), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, grade.StatusCode);
+        var graded = (await grade.Content.ReadFromJsonAsync<SubmissionDto>(Json.Options))!;
+        Assert.Equal(SubmissionStatus.Graded, graded.Status);
+        Assert.Equal(7, graded.Score);
+        // Zuordnung wird nicht von Hand bewertet.
+        var bad = await s.Teacher.PutAsJsonAsync($"{Url(s, quiz.Id)}/submissions/{sub.Id}/grades", new GradeRequest([new(q[1].Id, 1)]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reihenfolge_muss_vollstaendig_sein_und_ungueltige_Lueckenzahl_wird_abgelehnt()
+    {
+        var s = await CourseAsync();
+        var invalid = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes",
+            new QuizRequest("X", null, false, null, true, [new QuestionInput(QuestionKind.Cloze, "Zwei ___ und ___", 1, [new("a", false)], null)]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var quiz = await CreateAsync(s, new QuizRequest("Y", null, false, null, true,
+            [new QuestionInput(QuestionKind.Ordering, "Sortiere", 1, [new("1", false), new("2", false), new("3", false)], null)]));
+        var (student, user) = await factory.RegisterStudentAsync("ord" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, user.Username);
+        var view = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!;
+        var partial = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions",
+            new SubmitRequest([new(view.Questions[0].Id, [view.Questions[0].Options[0].Id], null)]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, partial.StatusCode);
+    }
+
+    [Fact]
     public async Task Schueler_sieht_keine_Loesungen_gibt_ab_und_Lehrkraft_bewertet_Textaufgabe()
     {
         var s = await CourseAsync();

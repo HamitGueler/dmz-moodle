@@ -15,11 +15,8 @@ import type { QuestionKind, QuizDetail, QuizInput } from '../../data/types';
 import { questionKindLabel, splitDateTime } from '../../domain/format';
 import { limits, parseDue, questionError, quizTitleError } from '../../domain/validation';
 
-type OptionDraft = { key: string; text: string; correct: boolean };
-type QuestionDraft = { key: string; kind: QuestionKind; prompt: string; points: string; options: OptionDraft[]; sampleAnswer: string };
+import { initialOptions, isSolutionKind, newKey as key, optionsToSend, SolutionFields, type OptionDraft, type QuestionDraft } from './QuestionAuthoring';
 
-let counter = 0;
-const key = () => `k${++counter}`;
 const trueFalse = (correctIsTrue: boolean): OptionDraft[] => [
   { key: key(), text: 'Wahr', correct: correctIsTrue },
   { key: key(), text: 'Falsch', correct: !correctIsTrue },
@@ -27,7 +24,7 @@ const trueFalse = (correctIsTrue: boolean): OptionDraft[] => [
 
 function newQuestion(kind: QuestionKind = 'SingleChoice'): QuestionDraft {
   const options =
-    kind === 'TrueFalse' ? trueFalse(true) : kind === 'Text' ? [] : [{ key: key(), text: '', correct: true }, { key: key(), text: '', correct: false }];
+    kind === 'TrueFalse' ? trueFalse(true) : kind === 'Text' ? [] : isSolutionKind(kind) ? initialOptions(kind) : [{ key: key(), text: '', correct: true }, { key: key(), text: '', correct: false }];
   return { key: key(), kind, prompt: '', points: kind === 'Text' ? '3' : '1', options, sampleAnswer: '' };
 }
 
@@ -42,7 +39,7 @@ function fromQuiz(q: QuizDetail): QuestionDraft[] {
   }));
 }
 
-const kindOptions = (['SingleChoice', 'MultipleChoice', 'TrueFalse', 'Text'] as const).map((k) => ({
+const kindOptions = (['SingleChoice', 'MultipleChoice', 'TrueFalse', 'Text', 'Cloze', 'Matching', 'Ordering', 'ShortAnswer'] as const).map((k) => ({
   value: k,
   label: questionKindLabel[k],
   description: {
@@ -50,6 +47,10 @@ const kindOptions = (['SingleChoice', 'MultipleChoice', 'TrueFalse', 'Text'] as 
     MultipleChoice: 'Eine oder mehrere Antworten sind richtig; volle Punkte nur, wenn alle richtigen und keine falsche gewählt sind.',
     TrueFalse: 'Aussage ist wahr oder falsch; wird automatisch bewertet.',
     Text: 'Freie Antwort; du bewertest sie selbst.',
+    Cloze: 'Text mit Lücken (___); wird automatisch bewertet, anteilig nach richtigen Lücken.',
+    Matching: 'Paare zuordnen; wird automatisch bewertet, anteilig nach richtigen Paaren.',
+    Ordering: 'Einträge in die richtige Reihenfolge bringen; volle Punkte nur bei ganz richtiger Reihenfolge.',
+    ShortAnswer: 'Kurze Antwort; passt sie zu einer akzeptierten Schreibweise, gibt es volle Punkte, sonst bewertest du selbst.',
   }[k],
 }));
 
@@ -90,8 +91,8 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
         kind: q.kind,
         prompt: q.prompt.trim(),
         points: Number(q.points),
-        options: q.kind === 'Text' ? [] : q.options.map((o) => ({ text: o.text.trim(), correct: o.correct })),
-        sampleAnswer: q.kind === 'Text' ? q.sampleAnswer.trim() || null : null,
+        options: q.kind === 'Text' ? [] : optionsToSend(q),
+        sampleAnswer: q.kind === 'Text' || q.kind === 'ShortAnswer' ? q.sampleAnswer.trim() || null : null,
       }));
       next.questions ??= input.questions.map((q, i) => questionError(i + 1, q.kind, q.prompt, Number.isFinite(q.points) ? q.points : -1, q.options ?? [])).find(Boolean);
     }
@@ -200,7 +201,9 @@ function QuestionEditor({
         ? trueFalse(true)
         : kind === 'Text'
           ? []
-          : q.kind === 'SingleChoice' || q.kind === 'MultipleChoice'
+          : isSolutionKind(kind)
+            ? isSolutionKind(q.kind) && q.kind !== 'Cloze' && kind !== 'Cloze' ? q.options.map((o) => ({ ...o, correct: true })) : newQuestion(kind).options
+            : q.kind === 'SingleChoice' || q.kind === 'MultipleChoice'
             ? // Bei Single Choice bleibt höchstens eine richtige Antwort markiert.
               q.options.map((o, i) => ({ ...o, correct: kind === 'SingleChoice' ? i === q.options.findIndex((x) => x.correct) : o.correct }))
             : newQuestion(kind).options;
@@ -273,6 +276,8 @@ function QuestionEditor({
           )}
         </VStack>
       )}
+
+      {isSolutionKind(q.kind) && <SolutionFields question={q} n={n} onChange={onChange} />}
 
       {q.kind === 'Text' && (
         <TextField

@@ -10,7 +10,6 @@ import {
   materialTitleError,
   questionError,
   quizTitleError,
-  autoScore,
   bannerImageError,
   limits,
   normalizeEnrollmentKey,
@@ -21,6 +20,7 @@ import {
   usernameError,
 } from '../../domain/validation';
 import { courseAccents } from '../../domain/format';
+import { isManualKind, scoreAnswer, splitPair } from '../../domain/scoring';
 import type { Answer, Notice, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
 import { sampleImage, sampleImageSize, samplePdf, samplePdfSize } from './sampleFiles';
 
@@ -38,7 +38,7 @@ export const PREVIEW_COMMUNITY_CODE = '1234';
 type StoredUser = User & { password: string };
 /** Datei in der Vorschau: Adresse im Speicher des Browsers bzw. lokale Datei des Geräts (geht beim Neuladen verloren). */
 type StoredMaterial = Material & { fileUrl?: string };
-type StoredQuestion = Omit<Question, 'options'> & { options: { id: string; text: string; isCorrect: boolean }[] };
+type StoredQuestion = Omit<Question, 'options' | 'choices'> & { options: { id: string; text: string; isCorrect: boolean }[] };
 type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore'> & { position: number; questions: StoredQuestion[]; submissions: StoredSubmission[] };
 type StoredSubmission = Omit<Submission, 'circleId' | 'circleName'>;
 type StoredSection = Omit<Section, 'materials' | 'quizzes'> & { materials: StoredMaterial[]; quizzes: StoredQuiz[] };
@@ -48,7 +48,7 @@ type StoredNotice = { id: string; courseId: string | null; circleId: string | nu
 type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[]; notices: StoredNotice[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v6';
+const STORAGE_KEY = 'dmz-moodle-vorschau-v7';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -92,6 +92,17 @@ function seed(): State {
     ],
     submissions: [],
   };
+  const mixedQuiz: StoredQuiz = {
+    id: uid(), sectionId: '', title: 'Mischtest: Lücken, Zuordnen, Ordnen', description: 'Zeigt die weiteren Fragetypen. Alles hier wird sofort ausgewertet; nur die Kurzantwort bewertet bei einer anderen Schreibweise die Lehrkraft.',
+    required: false, dueAt: null, visible: true, position: 1, version: version(),
+    questions: [
+      question('Cloze', 'Der Mundraum heißt auf Arabisch al-___, der Rachen al-___.', 2, [option('Dschauf|Jawf', true), option('Halq', true)]),
+      question('Matching', 'Ordne den Bereich seiner Stelle zu.', 3, [option('al-Halq\tRachen', true), option('asch-Schafatan\tLippen', true), option('al-Lisan\tZunge', true)]),
+      question('Ordering', 'Bringe die Schritte der Rezitation in die richtige Reihenfolge.', 2, [option('Eintreten und Wudu', true), option('Um Schutz bitten (Isti\u2019adha)', true), option('Basmala sprechen', true), option('Rezitieren', true)]),
+      question('ShortAnswer', 'Wie heißt die Lehre von der richtigen Koranrezitation?', 1, [option('Tajwid', true), option('Tadschwid', true)], 'Tajwid'),
+    ],
+    submissions: [],
+  };
   const course = (title: string, description: string, status: CourseStatus, sections: StoredSection[], key: string | null, audience: CourseAudience = 'Enrolled', circles: Circle[] = []): StoredCourse => ({
     id: uid(), title, description, status, enrollmentKey: key, createdAt: t, updatedAt: t, version: version(), sections, audience, circleIds: circles.map((c) => c.id),
     banner: { color: null, imageUrl: null },
@@ -105,7 +116,7 @@ function seed(): State {
       material('Text', 'Die fünf Bereiche', 0, { body: '1. Der Mundraum (*al-Dschauf*)\n2. Der Rachen (*al-Halq*)\n3. Die Zunge (*al-Lisan*)\n4. Die Lippen (*asch-Schafatan*)\n5. Die Nase (*al-Chaischum*)' }),
       file('Arbeitsblatt Woche 1', 1, 'arbeitsblatt-woche-1.pdf', 'application/pdf', samplePdfSize, samplePdf),
       file('Übersicht als Bild', 2, 'makharidsch-uebersicht.png', 'image/png', sampleImageSize, sampleImage),
-    ], [makharidschQuiz]),
+    ], [makharidschQuiz, mixedQuiz]),
     section('Woche 2: Nun Sakina und Tanwin', 'Izhar, Idgham, Iqlab und Ikhfa.', 2),
     section('Woche 3: Madd', 'Natürliche und abgeleitete Dehnungen.', 3, false),
   ], 'K7QM4XPA', 'Circles', [brothers, youngBrothers, sisters]);
@@ -131,6 +142,7 @@ function seed(): State {
     ...others.map((o) => ({ courseId: tajwid.id, userId: o.id, role: 'Student' as const, joinedAt: t })),
   ];
   makharidschQuiz.sectionId = tajwid.sections[1]!.id;
+  mixedQuiz.sectionId = tajwid.sections[1]!.id;
   // Eine Abgabe von Bilal, die noch auf Bewertung wartet: so ist die Bewertungsansicht gleich gefüllt.
   const bilal = others[0]!;
   const [q1, q2, q3, q4] = makharidschQuiz.questions as [StoredQuestion, StoredQuestion, StoredQuestion, StoredQuestion];
@@ -801,12 +813,20 @@ function withCircle(s: StoredSubmission): Submission {
   return { ...s, circleId: circle?.id ?? null, circleName: circle?.name ?? null };
 }
 
+/** Wie das Backend: vor der Abgabe bleiben Lösungen verborgen (Lücken, Kurzantwort, rechte Seite der Zuordnung). */
+function questionDto(x: StoredQuestion, reveal: boolean): Question {
+  const choices = x.kind === 'Matching' ? [...new Set(x.options.map((o) => splitPair(o.text)?.right ?? ''))].sort((a, b) => a.localeCompare(b, 'de')) : [];
+  const shown = !reveal && x.kind === 'Ordering' ? [...x.options].sort((a, b) => a.id.localeCompare(b.id)) : x.options;
+  const text = (o: { text: string }) => (reveal ? o.text : x.kind === 'Cloze' || x.kind === 'ShortAnswer' ? '' : x.kind === 'Matching' ? (splitPair(o.text)?.left ?? o.text) : o.text);
+  return { ...x, sampleAnswer: reveal ? x.sampleAnswer : null, choices, options: shown.map((o) => ({ ...o, text: text(o), isCorrect: reveal ? o.isCorrect : null })) };
+}
+
 function quizDetail({ c, q, u, manage }: QuizCtx): QuizDetail {
   const mine = q.submissions.find((x) => x.userId === u.id) ?? null;
   const reveal = manage || !!mine;
   return {
     id: q.id, sectionId: q.sectionId, title: q.title, description: q.description, required: q.required, dueAt: q.dueAt, visible: q.visible, maxScore: maxScore(q),
-    questions: q.questions.map((x) => ({ ...x, sampleAnswer: reveal ? x.sampleAnswer : null, options: x.options.map((o) => ({ ...o, isCorrect: reveal ? o.isCorrect : null })) })),
+    questions: q.questions.map((x) => questionDto(x, reveal)),
     canManage: manage, canSubmit: rules.canSubmitQuiz(manage, c.status, q.visible, q.dueAt, !!mine), hasSubmissions: manage && q.submissions.length > 0,
     mySubmission: mine ? withCircle(mine) : null, version: q.version,
   };
@@ -833,8 +853,8 @@ function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { e
     }
     questions = raw.map((x) => ({
       id: uid(), kind: x.kind, prompt: String(x.prompt).trim(), points: x.points ?? 1,
-      sampleAnswer: x.kind === 'Text' && x.sampleAnswer?.trim() ? x.sampleAnswer.trim() : null,
-      options: x.kind === 'Text' ? [] : (x.options ?? []).map((o) => ({ id: uid(), text: String(o.text).trim(), isCorrect: !!o.correct })),
+      sampleAnswer: isManualKind(x.kind) && x.sampleAnswer?.trim() ? x.sampleAnswer.trim() : null,
+      options: x.kind === 'Text' ? [] : (x.options ?? []).map((o) => ({ id: uid(), text: String(o.text).trim(), isCorrect: !!o.correct || ['Cloze', 'Matching', 'Ordering', 'ShortAnswer'].includes(x.kind) })),
     }));
   }
   return { title: title.trim(), description, required: !!body.required, dueAt: (body.dueAt as string | null) ?? null, visible: body.visible !== false, questions };
@@ -883,9 +903,10 @@ route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body }, x) => 
     const selected = [...new Set(a?.optionIds ?? [])];
     if (selected.some((o) => !question.options.some((opt) => opt.id === o))) return problem(400, 'Die Fragen haben sich geändert. Bitte das Quiz neu laden.');
     if ((question.kind === 'SingleChoice' || question.kind === 'TrueFalse') && selected.length > 1) return problem(400, 'Bitte nur eine Antwort wählen.');
-    const text = question.kind === 'Text' ? (a?.text ?? '').trim() : '';
+    const text = ['Text', 'ShortAnswer', 'Cloze', 'Matching'].includes(question.kind) ? (a?.text ?? '').trim() : '';
     if (text.length > limits.answerTextMax) return problem(400, `Die Antwort darf höchstens ${limits.answerTextMax} Zeichen haben.`);
-    const points = question.kind === 'Text' ? (text ? null : 0) : autoScore(question.kind, question.points, question.options.filter((o) => o.isCorrect).map((o) => o.id), selected);
+    if (question.kind === 'Ordering' && selected.length !== 0 && selected.length !== question.options.length) return problem(400, 'Bitte alle Einträge ordnen.');
+    const points = scoreAnswer(question.kind, question.points, question.options, selected, text);
     answers.push({ questionId: question.id, optionIds: selected, text: text || null, points });
   }
   const submission: StoredSubmission = {
@@ -908,7 +929,7 @@ route('PUT', '/courses/:id/quizzes/:id/submissions/:id/grades', withQuiz(({ body
     const question = x.q.questions.find((qq) => qq.id === g.questionId);
     const answer = sub.answers.find((a) => a.questionId === g.questionId);
     if (!question || !answer) return problem(400, 'Unbekannte Frage.');
-    if (question.kind !== 'Text') return problem(400, 'Auswahlfragen werden automatisch bewertet.');
+    if (!isManualKind(question.kind)) return problem(400, 'Diese Frage wird automatisch bewertet.');
     if (!Number.isInteger(g.points) || g.points < 0 || g.points > question.points) return problem(400, `0 bis ${question.points} Punkte.`);
     answer.points = g.points;
   }

@@ -50,7 +50,7 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Kursbanner: Farbe aus der Palette oder eigenes Bild | ✅ |
 | Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload; Bilder und PDFs in der Vorschau (PDF zum Blättern), Herunterladen | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
 | Quizze je Abschnitt: Single Choice, Multiple Choice, Wahr/Falsch, Textaufgabe; Pflicht oder freiwillig; mit oder ohne Frist; automatische und manuelle Bewertung | ✅ |
-| Quizfragen Lückentext und Zuordnung | ○ |
+| Quizfragen Lückentext, Zuordnung, Reihenfolge, Kurzantwort mit Musterlösung | ✅ |
 | Aufgaben mit Frist, Datei- oder Textabgabe, Note und Feedback | ○ |
 | Fehlerprotokoll für Admins (wie DMZ Finanzen) | ✅ |
 | Abschlussprüfungen: Zeitlimit, Versuche, Fragenpool, Zufallsreihenfolge | ○ |
@@ -213,7 +213,17 @@ im verbundenen Modus entscheidet nur das Backend):
   Verwaltende. Teilnehmende geben **einmal** ab, nur im veröffentlichten Kurs und vor der Frist; die
   Kursleitung gibt nicht ab. Lösungen und Musterlösungen sehen Teilnehmende erst nach ihrer Abgabe.
   Auswahlfragen werden automatisch bewertet (volle Punkte nur bei genau den richtigen Optionen,
-  sonst 0), Textaufgaben bewertet die Kursleitung (0 bis Punkte der Frage; leere Antwort = 0). Nach
+  sonst 0), Textaufgaben bewertet die Kursleitung (0 bis Punkte der Frage; leere Antwort = 0).
+  **Weitere Fragetypen (HG, 15.12.2026)**, Regeln in `QuestionScoring.cs` bzw. `scoring.ts`:
+  *Lückentext* (Lücken „___“ im Text, je Lücke eine Lösung mit erlaubten Schreibweisen durch „|“;
+  anteilig nach richtigen Lücken, abgerundet), *Zuordnung* (Paare links/rechts, Teilnehmende ordnen
+  die rechten Seiten zu; anteilig nach richtigen Paaren), *Reihenfolge* (Einträge werden gemischt
+  gezeigt; volle Punkte nur bei ganz richtiger Reihenfolge, die Antwort muss vollständig sein),
+  *Kurzantwort* (akzeptierte Schreibweisen; Treffer = volle Punkte, sonst bewertet die Kursleitung;
+  Musterlösung nach der Abgabe). Vergleich ohne Groß-/Kleinschreibung, Leerraum zusammengezogen.
+  Lösungen (Lücken, Kurzantwort, rechte Seite der Zuordnung, richtige Reihenfolge) liefert die API
+  erst nach der eigenen Abgabe oder an Verwaltende; die rechten Seiten kommen vorab getrennt und
+  alphabetisch (`choices`). Von Hand bewertbar sind nur Textaufgabe und Kurzantwort. Nach
   der ersten Abgabe sind die Fragen fest; Titel, Hinweis, Pflicht, Frist und Sichtbarkeit bleiben änderbar.
   Die Abgabenliste ist nach dem aktuell bestätigten Kreis der Person gruppiert (aufklappbar,
   „Ohne Kreis“ zuletzt; Kreise mit offenen Bewertungen sind aufgeklappt); bei nur einer Gruppe flach.

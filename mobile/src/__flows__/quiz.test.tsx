@@ -31,6 +31,45 @@ describe('Quizze', () => {
     expect(screen.queryByLabelText('Abgeben')).toBeNull();
   });
 
+  it('Schüler·in löst Lückentext und Kurzantwort und sieht danach die Lösungen', async () => {
+    await startApp();
+    await loginAs('schueler');
+    await pressLabel(/^Tajwid für Anfänger/);
+    await pressLabel(/^Quiz Mischtest/);
+    await screen.findByText(/Der Mundraum heißt auf Arabisch/);
+    // Lösungen stehen nicht im Formular.
+    expect(screen.queryByText(/Dschauf/)).toBeNull();
+
+    await type('Lücke 1', 'dschauf');
+    await type('Lücke 2', 'Halq');
+    await type('Deine Antwort', 'Tajwid');
+    await pressLabel('Abgeben');
+    await screen.findByText('Quiz abgeben?');
+    await pressLast('Abgeben');
+
+    expect(await screen.findByText('Erfolgreich abgegeben')).toBeTruthy();
+    expect(screen.getByText('Richtig: Dschauf oder Jawf')).toBeTruthy();
+    expect(screen.getByText('Tajwid · Tadschwid')).toBeTruthy();
+    expect(screen.getByText('Musterlösung')).toBeTruthy();
+  });
+
+  it('Lehrkraft legt einen Lückentext mit Lösungen an', async () => {
+    await startApp();
+    await loginAs('lehrer');
+    await pressLabel(/^Sira/);
+    await pressLabel('Quiz hinzufügen', 0);
+    await type('Titel', 'Lückentest');
+    await type('Frage 1', 'Der Prophet ﷺ wurde in ___ geboren und starb in ___.');
+    await pressLabel(/Fragetyp von Frage 1/);
+    await press('Lückentext');
+    await screen.findByLabelText('Lösung für Lücke 2');
+    await type('Lösung für Lücke 1', 'Mekka');
+    await type('Lösung für Lücke 2', 'Medina');
+    await pressLabel('Quiz anlegen');
+    await screen.findByText('Ansicht der Kursleitung');
+    expect(screen.getByText('Mekka')).toBeTruthy();
+  });
+
   it('Lehrkraft bewertet die Textaufgabe einer Abgabe', async () => {
     await startApp();
     await loginAs('lehrer');

@@ -7,6 +7,7 @@ import { ConfirmDialog, useNotify } from '../../../../../../components/feedback'
 import { TextField } from '../../../../../../components/fields';
 import { Banner, Panel, Screen } from '../../../../../../components/Layout';
 import { ChoiceOption } from '../../../../../../components/quiz/ChoiceOption';
+import { AnswerDetail, AnswerInput, hasOwnInput, isAnswered, toAnswerInput, type Draft } from '../../../../../../components/quiz/QuestionTypes';
 import { ErrorState, LoadingList } from '../../../../../../components/states';
 import { Heading } from '../../../../../../components/ui/heading';
 import { HStack } from '../../../../../../components/ui/hstack';
@@ -21,7 +22,7 @@ import { limits } from '../../../../../../domain/validation';
 import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
 import { useCourseRoute, useUp } from '../../../../../../navigation/courseRoute';
 
-type Draft = Record<string, { optionIds: string[]; text: string }>;
+type Drafts = Record<string, Draft>;
 
 /**
  * Quiz ansehen und abgeben (README, Abschnitt 5 „Quizze“). Teilnehmende beantworten und geben einmal ab;
@@ -90,14 +91,10 @@ function QuestionCard({ index, question, children }: { index: number; question: 
   );
 }
 
-function isAnswered(question: Question, d?: { optionIds: string[]; text: string }) {
-  return question.kind === 'Text' ? !!d?.text.trim() : (d?.optionIds.length ?? 0) > 0;
-}
-
 function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) {
   const actions = useQuizActions(courseId);
   const notify = useNotify();
-  const [draft, setDraft] = useState<Draft>({});
+  const [draft, setDraft] = useState<Drafts>({});
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string>();
   const open = quiz.questions.filter((x) => !isAnswered(x, draft[x.id])).length;
@@ -119,7 +116,7 @@ function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) 
     try {
       await actions.submit.mutateAsync({
         quizId: quiz.id,
-        answers: quiz.questions.map((x) => ({ questionId: x.id, optionIds: draft[x.id]?.optionIds ?? [], text: draft[x.id]?.text ?? '' })),
+        answers: quiz.questions.map((x) => toAnswerInput(x, draft[x.id])),
       });
       notify('success', 'Erfolgreich abgegeben', 'Deine Antworten sind gespeichert.');
     } catch (e) {
@@ -131,7 +128,9 @@ function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) 
     <VStack className="gap-3">
       {quiz.questions.map((question, i) => (
         <QuestionCard key={question.id} index={i} question={question}>
-          {question.kind === 'Text' ? (
+          {hasOwnInput(question) ? (
+            <AnswerInput question={question} index={i} draft={draft[question.id]} onChange={(d) => setDraft((all) => ({ ...all, [question.id]: d }))} />
+          ) : question.kind === 'Text' ? (
             <TextField
               label="Deine Antwort"
               multiline
@@ -185,7 +184,7 @@ function ResultView({ quiz }: { quiz: QuizDetail }) {
   return (
     <VStack className="gap-3">
       <Banner tone="success" icon={CircleCheckBig} title="Erfolgreich abgegeben">
-        {`Abgegeben am ${formatDateTime(sub.submittedAt)}. ${graded ? `Ergebnis: ${scoreLabel(sub.score, sub.maxScore)}.` : `Vorläufig ${scoreLabel(sub.score, sub.maxScore)}; Textaufgaben bewertet deine Lehrkraft noch.`}`}
+        {`Abgegeben am ${formatDateTime(sub.submittedAt)}. ${graded ? `Ergebnis: ${scoreLabel(sub.score, sub.maxScore)}.` : `Vorläufig ${scoreLabel(sub.score, sub.maxScore)}; offene Antworten bewertet deine Lehrkraft noch.`}`}
       </Banner>
       {quiz.questions.map((question, i) => (
         <SolvedQuestion key={question.id} index={i} question={question} answer={answerFor(sub.answers, question.id)} />
@@ -198,7 +197,9 @@ function SolvedQuestion({ index, question, answer }: { index: number; question: 
   const points = answer?.points;
   return (
     <QuestionCard index={index} question={question}>
-      {question.kind === 'Text' ? (
+      {hasOwnInput(question) ? (
+        <AnswerDetail question={question} answer={answer} />
+      ) : question.kind === 'Text' ? (
         <VStack className="gap-2">
           <Text size="sm" bold className="text-typography-700">Antwort</Text>
           <Text className="text-typography-900">{answer?.text || '(keine Antwort)'}</Text>
@@ -244,7 +245,9 @@ function ManagerView({ quiz, courseId, base, canEdit, onDeleted }: { quiz: QuizD
       </HStack>
       {quiz.questions.map((question, i) => (
         <QuestionCard key={question.id} index={i} question={question}>
-          {question.kind === 'Text' ? (
+          {hasOwnInput(question) ? (
+            <AnswerDetail question={question} />
+          ) : question.kind === 'Text' ? (
             <Text className="text-typography-700">{question.sampleAnswer ? `Musterlösung: ${question.sampleAnswer}` : 'Freitext, wird von dir bewertet.'}</Text>
           ) : (
             <VStack className="gap-2">

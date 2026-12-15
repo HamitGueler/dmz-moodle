@@ -14,7 +14,8 @@ public sealed record QuizSummaryDto(
 
 /// <summary>Option; IsCorrect nur für Verwaltende oder nach der eigenen Abgabe, sonst null.</summary>
 public sealed record OptionDto(Guid Id, string Text, bool? IsCorrect);
-public sealed record QuestionDto(Guid Id, QuestionKind Kind, string Prompt, int Points, IReadOnlyList<OptionDto> Options, string? SampleAnswer);
+/// <summary>Choices: bei Zuordnung die rechten Seiten, alphabetisch (verrät die Paare nicht).</summary>
+public sealed record QuestionDto(Guid Id, QuestionKind Kind, string Prompt, int Points, IReadOnlyList<OptionDto> Options, string? SampleAnswer, IReadOnlyList<string> Choices);
 public sealed record AnswerDto(Guid QuestionId, IReadOnlyList<Guid> OptionIds, string? Text, int? Points);
 /// <summary>CircleId/CircleName: der aktuell bestätigte Kreis der Person (zum Gruppieren der Abgaben), sonst null.</summary>
 public sealed record SubmissionDto(
@@ -30,6 +31,7 @@ public sealed record OptionInput(string? Text, bool Correct);
 public sealed record QuestionInput(QuestionKind Kind, string? Prompt, int? Points, IReadOnlyList<OptionInput>? Options, string? SampleAnswer);
 /// <summary>Questions null = Fragen unverändert lassen (z. B. nur Sichtbarkeit oder Frist ändern).</summary>
 public sealed record QuizRequest(string? Title, string? Description, bool Required, DateTimeOffset? DueAt, bool Visible, IReadOnlyList<QuestionInput>? Questions);
+/// <summary>Text: Freitext/Kurzantwort; Lückentext = JSON-Liste der Lücken; Zuordnung = JSON {optionId: rechts}.</summary>
 public sealed record AnswerInput(Guid QuestionId, IReadOnlyList<Guid>? OptionIds, string? Text);
 public sealed record SubmitRequest(IReadOnlyList<AnswerInput>? Answers);
 public sealed record GradeInput(Guid QuestionId, int Points);
@@ -110,14 +112,34 @@ public static class QuizEndpoints
         var mine = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User).ThenInclude(u => u!.Circle)
             .FirstOrDefaultAsync(s => s.QuizId == quiz.Id && s.UserId == l.Access.User.Id, ct);
         var reveal = manage || mine is not null;
-        var questions = quiz.Questions.OrderBy(q => q.Position).Select(q => new QuestionDto(
-            q.Id, q.Kind, q.Prompt, q.Points,
-            q.Options.OrderBy(o => o.Position).Select(o => new OptionDto(o.Id, o.Text, reveal ? o.IsCorrect : null)).ToList(),
-            reveal ? q.SampleAnswer : null)).ToList();
+        var questions = quiz.Questions.OrderBy(q => q.Position).Select(q => ToQuestionDto(q, reveal)).ToList();
         var hasSubmissions = manage && await db.QuizSubmissions.AnyAsync(s => s.QuizId == quiz.Id, ct);
         var canSubmit = QuizRules.CanSubmit(manage, l.Access.Course.Status, quiz.Visible, quiz.DueAt, time.GetUtcNow(), mine is not null);
         return new QuizDetailDto(quiz.Id, quiz.SectionId, quiz.Title, quiz.Description, quiz.Required, quiz.DueAt, quiz.Visible,
             MaxScore(quiz), questions, manage, canSubmit, hasSubmissions, mine is null ? null : ToDto(mine), ETags.Format(quiz.Version));
+    }
+
+    /// <summary>
+    /// Vor der Abgabe bleiben Lösungen verborgen: Lücken- und Kurzantworten ohne Text, Zuordnung nur die
+    /// linke Seite (rechte Seiten getrennt und sortiert), Reihenfolge in zufälliger, aber fester Ordnung.
+    /// </summary>
+    private static QuestionDto ToQuestionDto(QuizQuestion q, bool reveal)
+    {
+        var ordered = q.Options.OrderBy(o => o.Position).ToList();
+        var choices = q.Kind == QuestionKind.Matching
+            ? ordered.Select(o => QuestionScoring.SplitPair(o.Text)?.Right ?? string.Empty).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList()
+            : [];
+        IEnumerable<QuizOption> shown = !reveal && q.Kind == QuestionKind.Ordering ? ordered.OrderBy(o => o.Id) : ordered;
+        var options = shown.Select(o => new OptionDto(
+            o.Id,
+            reveal ? o.Text : q.Kind switch
+            {
+                QuestionKind.Cloze or QuestionKind.ShortAnswer => string.Empty,
+                QuestionKind.Matching => QuestionScoring.SplitPair(o.Text)?.Left ?? o.Text,
+                _ => o.Text,
+            },
+            reveal ? o.IsCorrect : null)).ToList();
+        return new QuestionDto(q.Id, q.Kind, q.Prompt, q.Points, options, reveal ? q.SampleAnswer : null, choices);
     }
 
     private static SubmissionDto ToDto(QuizSubmission s) => new(
@@ -155,8 +177,8 @@ public static class QuizEndpoints
             Prompt = q.Prompt!.Trim(),
             Points = q.Points ?? 1,
             Position = i,
-            SampleAnswer = q.Kind == QuestionKind.Text && !string.IsNullOrWhiteSpace(q.SampleAnswer) ? q.SampleAnswer.Trim() : null,
-            Options = q.Kind == QuestionKind.Text ? [] : (q.Options ?? []).Select((o, n) => new QuizOption { Text = o.Text!.Trim(), IsCorrect = o.Correct, Position = n }).ToList(),
+            SampleAnswer = QuestionScoring.IsManual(q.Kind) && !string.IsNullOrWhiteSpace(q.SampleAnswer) ? q.SampleAnswer.Trim() : null,
+            Options = q.Kind == QuestionKind.Text ? [] : (q.Options ?? []).Select((o, n) => new QuizOption { Text = o.Text!.Trim(), IsCorrect = o.Correct || q.Kind is QuestionKind.Cloze or QuestionKind.Matching or QuestionKind.Ordering or QuestionKind.ShortAnswer, Position = n }).ToList(),
         }).ToList();
 
     private static async Task<IResult> Create(Guid id, Guid sectionId, QuizRequest req, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct)
@@ -270,11 +292,11 @@ public static class QuizEndpoints
             var selected = (a?.OptionIds ?? []).Distinct().ToList();
             if (selected.Any(o => q.Options.All(x => x.Id != o))) return Problems.BadRequest("Die Fragen haben sich geändert. Bitte das Quiz neu laden.");
             if (q.Kind is QuestionKind.SingleChoice or QuestionKind.TrueFalse && selected.Count > 1) return Problems.BadRequest($"„{Short(q.Prompt)}“: Bitte nur eine Antwort wählen.");
-            var text = q.Kind == QuestionKind.Text ? a?.Text?.Trim() : null;
+            var text = q.Kind is QuestionKind.Text or QuestionKind.ShortAnswer or QuestionKind.Cloze or QuestionKind.Matching ? a?.Text?.Trim() : null;
             if ((text?.Length ?? 0) > Validation.AnswerTextMax) return Problems.BadRequest($"„{Short(q.Prompt)}“: Die Antwort darf höchstens {Validation.AnswerTextMax} Zeichen haben.");
-            var correct = q.Options.Where(o => o.IsCorrect).Select(o => o.Id).ToList();
-            // Leere Textantwort gibt sofort 0 Punkte; sonst bewertet die Lehrkraft.
-            var points = q.Kind == QuestionKind.Text ? (string.IsNullOrEmpty(text) ? 0 : null) : Validation.AutoScore(q.Kind, q.Points, correct, selected);
+            if (q.Kind == QuestionKind.Ordering && selected.Count != 0 && selected.Count != q.Options.Count) return Problems.BadRequest($"„{Short(q.Prompt)}“: Bitte alle Einträge ordnen.");
+            var scoring = q.Options.Select(o => new ScoringOption(o.Id, o.Text, o.IsCorrect, o.Position)).ToList();
+            var points = QuestionScoring.Score(q.Kind, q.Points, scoring, selected, text);
             submission.Answers.Add(new QuizAnswer { QuestionId = q.Id, SelectedOptionIds = string.Join(',', selected.Select(s => s.ToString("N"))), Text = string.IsNullOrEmpty(text) ? null : text, Points = points });
         }
         Rescore(submission);
@@ -323,7 +345,7 @@ public static class QuizEndpoints
             var question = l.Quiz.Questions.FirstOrDefault(q => q.Id == g.QuestionId);
             var answer = submission.Answers.FirstOrDefault(a => a.QuestionId == g.QuestionId);
             if (question is null || answer is null) return Problems.BadRequest("Unbekannte Frage.");
-            if (question.Kind != QuestionKind.Text) return Problems.BadRequest("Auswahlfragen werden automatisch bewertet.");
+            if (!QuestionScoring.IsManual(question.Kind)) return Problems.BadRequest("Diese Frage wird automatisch bewertet.");
             if (g.Points < 0 || g.Points > question.Points) return Problems.BadRequest($"„{Short(question.Prompt)}“: 0 bis {question.Points} Punkte.");
             answer.Points = g.Points;
         }

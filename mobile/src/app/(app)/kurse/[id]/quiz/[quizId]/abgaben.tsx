@@ -5,6 +5,8 @@ import { Tag } from '../../../../../../components/badges';
 import { useNotify } from '../../../../../../components/feedback';
 import { TextField } from '../../../../../../components/fields';
 import { Banner, EmptyState, Panel, Screen } from '../../../../../../components/Layout';
+import { AnswerDetail, hasOwnInput } from '../../../../../../components/quiz/QuestionTypes';
+import { isManualKind } from '../../../../../../domain/scoring';
 import { ChoiceOption } from '../../../../../../components/quiz/ChoiceOption';
 import { ErrorState, LoadingList } from '../../../../../../components/states';
 import { HStack } from '../../../../../../components/ui/hstack';
@@ -109,7 +111,7 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
   const [error, setError] = useState<string>();
   const actions = useQuizActions(courseId);
   const notify = useNotify();
-  const textQuestions = quiz.questions.filter((q) => q.kind === 'Text');
+  const textQuestions = quiz.questions.filter((q) => isManualKind(q.kind));
 
   const save = async () => {
     setError(undefined);
@@ -160,9 +162,10 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
                 <Text size="sm" bold className="text-typography-900">
                   {i + 1}. {q.prompt}
                 </Text>
-                {q.kind === 'Text' ? (
+                {q.kind === 'Text' || q.kind === 'ShortAnswer' ? (
                   <>
-                    <Text className="text-typography-800 bg-background-50 rounded-lg p-3">{a?.text || '(keine Antwort)'}</Text>
+                    {q.kind === 'ShortAnswer' && <AnswerDetail question={{ ...q, sampleAnswer: null }} answer={a} />}
+                    {q.kind === 'Text' && <Text className="text-typography-800 bg-background-50 rounded-lg p-3">{a?.text || '(keine Antwort)'}</Text>}
                     {!!q.sampleAnswer && <Text size="sm" className="text-typography-500">Musterlösung: {q.sampleAnswer}</Text>}
                     {a?.text ? (
                       <HStack className="w-40">
@@ -178,6 +181,11 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
                     ) : (
                       <Tag label="0 Punkte (leer)" tone="danger" />
                     )}
+                  </>
+                ) : hasOwnInput(q) ? (
+                  <>
+                    <AnswerDetail question={q} answer={a} />
+                    <Text size="sm" className="text-typography-500">Automatisch bewertet: {a?.points ?? 0} von {q.points}</Text>
                   </>
                 ) : (
                   <>

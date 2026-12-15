@@ -222,6 +222,30 @@ public static partial class Validation
         if (points < 0 || points > PointsMax) return prefix + $"Punkte müssen zwischen 0 und {PointsMax} liegen.";
         if (kind == QuestionKind.Text) return options.Count == 0 ? null : prefix + "Textaufgaben haben keine Antwortoptionen.";
         if (options.Any(o => string.IsNullOrWhiteSpace(o.Text))) return prefix + "Bitte alle Antwortoptionen ausfüllen.";
+        if (kind is QuestionKind.Cloze or QuestionKind.Matching or QuestionKind.Ordering or QuestionKind.ShortAnswer)
+        {
+            if (options.Count > OptionsMax) return prefix + $"Höchstens {OptionsMax} Einträge.";
+            if (options.Any(o => o.Text!.Trim().Length > OptionTextMax)) return prefix + $"Ein Eintrag darf höchstens {OptionTextMax} Zeichen haben.";
+            switch (kind)
+            {
+                case QuestionKind.Cloze:
+                    var gaps = QuestionScoring.CountGaps(p);
+                    if (gaps == 0) return prefix + "Bitte mindestens eine Lücke mit „___“ in den Text setzen.";
+                    if (gaps != options.Count) return prefix + $"Der Text hat {gaps} Lücken, aber {options.Count} Lösungen.";
+                    break;
+                case QuestionKind.Matching:
+                    if (options.Count < 2) return prefix + "Bitte mindestens zwei Paare angeben.";
+                    if (options.Any(o => QuestionScoring.SplitPair(o.Text!) is null)) return prefix + "Jedes Paar braucht eine linke und eine rechte Seite.";
+                    break;
+                case QuestionKind.Ordering:
+                    if (options.Count < 2) return prefix + "Bitte mindestens zwei Einträge angeben.";
+                    break;
+                case QuestionKind.ShortAnswer:
+                    if (options.Count < 1) return prefix + "Bitte mindestens eine akzeptierte Antwort angeben.";
+                    break;
+            }
+            return null;
+        }
         if (options.Any(o => o.Text!.Trim().Length > OptionTextMax)) return prefix + $"Eine Antwort darf höchstens {OptionTextMax} Zeichen haben.";
         var correct = options.Count(o => o.Correct);
         return kind switch

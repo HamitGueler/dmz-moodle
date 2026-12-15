@@ -54,13 +54,22 @@ public enum MaterialKind
     File = 2,
 }
 
-/// <summary>Fragetypen im Quiz. Lückentext und Zuordnung folgen später.</summary>
+/// <summary>
+/// Fragetypen im Quiz. Cloze = Lückentext (Lücken „___“ im Fragetext, je Lücke eine Option mit den
+/// erlaubten Antworten, durch „|“ getrennt), Matching = Zuordnung (Option „links\trechts“), Ordering =
+/// Reihenfolge (Optionen in richtiger Reihenfolge gespeichert), ShortAnswer = Kurzantwort (Optionen =
+/// akzeptierte Antworten, Rest wird von Hand bewertet; Musterlösung nach der Abgabe).
+/// </summary>
 public enum QuestionKind
 {
     SingleChoice = 0,
     MultipleChoice = 1,
     TrueFalse = 2,
     Text = 3,
+    Cloze = 4,
+    Matching = 5,
+    Ordering = 6,
+    ShortAnswer = 7,
 }
 
 /// <summary>Stand einer Abgabe: automatisch bewertet oder wartet auf Bewertung von Freitext-Antworten.</summary>

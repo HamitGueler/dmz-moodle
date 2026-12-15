@@ -1,4 +1,5 @@
 import type { QuestionKind } from '../data/types';
+import { countGaps, splitPair } from './scoring';
 
 /**
  * Eingaberegeln für sofortige Rückmeldung im Formular (README, Abschnitt 5). Gleiche Grenzen
@@ -55,18 +56,27 @@ export function questionError(position: number, kind: QuestionKind, prompt: stri
   if (kind === 'Text') return options.length === 0 ? undefined : prefix + 'Textaufgaben haben keine Antwortoptionen.';
   if (options.some((o) => !o.text.trim())) return prefix + 'Bitte alle Antwortoptionen ausfüllen.';
   if (options.some((o) => o.text.trim().length > limits.optionTextMax)) return prefix + `Eine Antwort darf höchstens ${limits.optionTextMax} Zeichen haben.`;
+  if (kind === 'Cloze' || kind === 'Matching' || kind === 'Ordering' || kind === 'ShortAnswer') {
+    if (options.length > limits.optionsMax) return prefix + `Höchstens ${limits.optionsMax} Einträge.`;
+    if (kind === 'Cloze') {
+      const gaps = countGaps(p);
+      if (gaps === 0) return prefix + 'Bitte mindestens eine Lücke mit „___“ in den Text setzen.';
+      if (gaps !== options.length) return prefix + `Der Text hat ${gaps} Lücken, aber ${options.length} Lösungen.`;
+    }
+    if (kind === 'Matching') {
+      if (options.length < 2) return prefix + 'Bitte mindestens zwei Paare angeben.';
+      if (options.some((o) => !splitPair(o.text))) return prefix + 'Jedes Paar braucht eine linke und eine rechte Seite.';
+    }
+    if (kind === 'Ordering' && options.length < 2) return prefix + 'Bitte mindestens zwei Einträge angeben.';
+    if (kind === 'ShortAnswer' && options.length < 1) return prefix + 'Bitte mindestens eine akzeptierte Antwort angeben.';
+    return undefined;
+  }
   const correct = options.filter((o) => o.correct).length;
   if (kind === 'TrueFalse' && (options.length !== 2 || correct !== 1)) return prefix + 'Bitte „Wahr“ oder „Falsch“ als richtige Antwort wählen.';
   if ((kind === 'SingleChoice' || kind === 'MultipleChoice') && (options.length < 2 || options.length > limits.optionsMax)) return prefix + `Bitte 2 bis ${limits.optionsMax} Antwortoptionen angeben.`;
   if (kind === 'SingleChoice' && correct !== 1) return prefix + 'Bitte genau eine richtige Antwort markieren.';
   if (kind === 'MultipleChoice' && correct < 1) return prefix + 'Bitte mindestens eine richtige Antwort markieren.';
   return undefined;
-}
-
-/** Automatische Bewertung wie im Backend: volle Punkte nur bei genau den richtigen Optionen, sonst 0; Text: null. */
-export function autoScore(kind: QuestionKind, points: number, correct: string[], selected: string[]): number | null {
-  if (kind === 'Text') return null;
-  return correct.length === selected.length && correct.every((c) => selected.includes(c)) ? points : 0;
 }
 
 /**

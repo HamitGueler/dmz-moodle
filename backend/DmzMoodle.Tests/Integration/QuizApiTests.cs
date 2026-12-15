@@ -401,4 +401,67 @@ public class QuizApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Null(without.CircleId);
         Assert.Null(without.CircleName);
     }
+
+    [Fact]
+    public async Task Versuche_Bestehensgrenze_Zeitlimit_und_verzoegertes_Ergebnis()
+    {
+        var s = await CourseAsync();
+        var req = Sample() with { Questions = [new QuestionInput(QuestionKind.TrueFalse, "Die Sira ist die Prophetenbiografie.", 2, [new("Wahr", true), new("Falsch", false)], null)], MaxAttempts = 2, PassPercent = 50 };
+        var quiz = await CreateAsync(s, req);
+        Assert.Equal(2, quiz.MaxAttempts);
+        var (student, studentUser) = await factory.RegisterStudentAsync("versuch" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, studentUser.Username);
+        var q = (await student.GetFromJsonAsync<QuizDetailDto>(Url(s, quiz.Id), Json.Options))!.Questions[0];
+
+        var wrong = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([new(q.Id, [q.Options[1].Id], null)]), Json.Options);
+        var first = (await wrong.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.True(first.CanSubmit);
+        Assert.Equal(1, first.AttemptsUsed);
+        Assert.False(first.SolutionsVisible);
+        Assert.Equal(false, first.Passed);
+        Assert.All(first.Questions.SelectMany(x => x.Options), o => Assert.Null(o.IsCorrect));
+
+        var right = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([new(q.Id, [q.Options[0].Id], null)]), Json.Options);
+        var second = (await right.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.False(second.CanSubmit);
+        Assert.True(second.SolutionsVisible);
+        Assert.Equal(2, second.MySubmission!.Score);
+        Assert.Equal(2, second.MySubmission.Attempt);
+        Assert.Equal(true, second.Passed);
+
+        var third = await student.PostAsJsonAsync($"{Url(s, quiz.Id)}/submissions", new SubmitRequest([]), Json.Options);
+        Assert.Equal(HttpStatusCode.Conflict, third.StatusCode);
+        var list = (await s.Teacher.GetFromJsonAsync<List<SubmissionDto>>($"{Url(s, quiz.Id)}/submissions", Json.Options))!;
+        Assert.Equal([1, 2], list.Select(x => x.Attempt).Order());
+    }
+
+    [Fact]
+    public async Task Zeitlimit_verlangt_Start_Ergebnis_nach_Frist_bleibt_verborgen_und_Optionen_werden_geprueft()
+    {
+        var s = await CourseAsync();
+        var timed = await CreateAsync(s, Sample() with { TimeLimitMinutes = 30 });
+        var (student, studentUser) = await factory.RegisterStudentAsync("zeit" + Guid.NewGuid().ToString("N")[..6]);
+        await ApiFactory.EnrollAsync(s.Teacher, s.CourseId, studentUser.Username);
+        var early = await student.PostAsJsonAsync($"{Url(s, timed.Id)}/submissions", new SubmitRequest([]), Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, early.StatusCode);
+        var started = (await (await student.PostAsync($"{Url(s, timed.Id)}/start", null)).Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.NotNull(started.StartedAt);
+        var again = (await (await student.PostAsync($"{Url(s, timed.Id)}/start", null)).Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.Equal(started.StartedAt, again.StartedAt);
+        (await student.PostAsJsonAsync($"{Url(s, timed.Id)}/submissions", new SubmitRequest([]), Json.Options)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await s.Teacher.PostAsync($"{Url(s, timed.Id)}/start", null)).StatusCode);
+
+        var later = await CreateAsync(s, Sample(DateTimeOffset.UtcNow.AddDays(2)) with { ResultAfterDue = true, PassPercent = 50 });
+        var done = await student.PostAsJsonAsync($"{Url(s, later.Id)}/submissions", new SubmitRequest([]), Json.Options);
+        var hidden = (await done.Content.ReadFromJsonAsync<QuizDetailDto>(Json.Options))!;
+        Assert.True(hidden.ResultHidden);
+        Assert.False(hidden.SolutionsVisible);
+        Assert.Null(hidden.Passed);
+        Assert.Equal(0, hidden.MySubmission!.Score);
+
+        var bad = await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes", Sample() with { ResultAfterDue = true }, Json.Options);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        foreach (var invalid in new[] { Sample() with { TimeLimitMinutes = 0 }, Sample() with { MaxAttempts = 9 }, Sample() with { PassPercent = 101 } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await s.Teacher.PostAsJsonAsync($"/api/v1/courses/{s.CourseId}/sections/{s.SectionId}/quizzes", invalid, Json.Options)).StatusCode);
+    }
 }

@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DmzMoodle.Api.Endpoints;
 
-public sealed record SubmissionSummaryDto(SubmissionStatus Status, int Score, int MaxScore, DateTimeOffset SubmittedAt);
+public sealed record SubmissionSummaryDto(SubmissionStatus Status, int Score, int MaxScore, DateTimeOffset SubmittedAt, bool? Passed = null, bool ResultHidden = false);
 
 public sealed record QuizSummaryDto(
     Guid Id, string Title, bool Required, DateTimeOffset? DueAt, bool Visible, int QuestionCount, int MaxScore,
@@ -25,17 +25,21 @@ public sealed record QuizImageDto(Guid Id, string Url, string FileName);
 /// <summary>CircleId/CircleName: der aktuell bestätigte Kreis der Person (zum Gruppieren der Abgaben), sonst null.</summary>
 public sealed record SubmissionDto(
     Guid Id, Guid UserId, string DisplayName, string Username, SubmissionStatus Status, int Score, int MaxScore,
-    DateTimeOffset SubmittedAt, DateTimeOffset? GradedAt, IReadOnlyList<AnswerDto> Answers, Guid? CircleId, string? CircleName);
+    DateTimeOffset SubmittedAt, DateTimeOffset? GradedAt, IReadOnlyList<AnswerDto> Answers, Guid? CircleId, string? CircleName, int Attempt = 1);
 
 public sealed record QuizDetailDto(
     Guid Id, Guid SectionId, string Title, string Description, bool Required, DateTimeOffset? DueAt, bool Visible,
     int MaxScore, IReadOnlyList<QuestionDto> Questions, bool CanManage, bool CanSubmit, bool HasSubmissions,
-    SubmissionDto? MySubmission, string Version);
+    SubmissionDto? MySubmission, string Version,
+    int? TimeLimitMinutes = null, bool ShuffleQuestions = false, int MaxAttempts = 1, int? PassPercent = null, bool ResultAfterDue = false,
+    int AttemptsUsed = 0, DateTimeOffset? StartedAt = null, bool ResultHidden = false, bool SolutionsVisible = false, bool? Passed = null);
 
 public sealed record OptionInput(string? Text, bool Correct);
 public sealed record QuestionInput(QuestionKind Kind, string? Prompt, int? Points, IReadOnlyList<OptionInput>? Options, string? SampleAnswer, Guid? ImageId = null);
 /// <summary>Questions null = Fragen unverändert lassen (z. B. nur Sichtbarkeit oder Frist ändern).</summary>
-public sealed record QuizRequest(string? Title, string? Description, bool Required, DateTimeOffset? DueAt, bool Visible, IReadOnlyList<QuestionInput>? Questions);
+public sealed record QuizRequest(
+    string? Title, string? Description, bool Required, DateTimeOffset? DueAt, bool Visible, IReadOnlyList<QuestionInput>? Questions,
+    int? TimeLimitMinutes = null, bool ShuffleQuestions = false, int? MaxAttempts = null, int? PassPercent = null, bool ResultAfterDue = false);
 /// <summary>Text: Freitext/Kurzantwort; Lückentext = JSON-Liste der Lücken; Zuordnung = JSON {optionId: rechts}.</summary>
 public sealed record AnswerInput(Guid QuestionId, IReadOnlyList<Guid>? OptionIds, string? Text);
 public sealed record SubmitRequest(IReadOnlyList<AnswerInput>? Answers);
@@ -58,6 +62,7 @@ public static class QuizEndpoints
         group.MapGet("/quizzes/{quizId:guid}", Get);
         group.MapPut("/quizzes/{quizId:guid}", Update);
         group.MapDelete("/quizzes/{quizId:guid}", Delete);
+        group.MapPost("/quizzes/{quizId:guid}/start", Start);
         group.MapPost("/quizzes/{quizId:guid}/submissions", Submit)
             .DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(Validation.FileMaxBytes * 4 + 1024 * 1024));
@@ -90,7 +95,7 @@ public static class QuizEndpoints
     private static int MaxScore(Quiz quiz) => quiz.Questions.Sum(q => q.Points);
 
     /// <summary>Kurzfassungen für die Abschnitte der Kursseite (eine Abfrage für alle Abschnitte).</summary>
-    internal static async Task<Dictionary<Guid, List<QuizSummaryDto>>> SummariesAsync(AppDbContext db, IReadOnlyCollection<Guid> sectionIds, Guid userId, bool canManage, CancellationToken ct)
+    internal static async Task<Dictionary<Guid, List<QuizSummaryDto>>> SummariesAsync(AppDbContext db, IReadOnlyCollection<Guid> sectionIds, Guid userId, bool canManage, TimeProvider time, CancellationToken ct)
     {
         var quizzes = await db.Quizzes.AsNoTracking()
             .Where(q => sectionIds.Contains(q.SectionId) && (canManage || q.Visible))
@@ -105,43 +110,80 @@ public static class QuizEndpoints
                 q.Visible,
                 QuestionCount = q.Questions.Count,
                 MaxScore = q.Questions.Sum(x => x.Points),
-                Mine = q.Submissions.Where(s => s.UserId == userId).Select(s => new SubmissionSummaryDto(s.Status, s.Score, s.MaxScore, s.SubmittedAt)).FirstOrDefault(),
+                q.PassPercent,
+                q.ResultAfterDue,
+                Mine = q.Submissions.Where(s => s.UserId == userId).OrderByDescending(s => s.Score).ThenByDescending(s => s.Attempt)
+                    .Select(s => new SubmissionSummaryDto(s.Status, s.Score, s.MaxScore, s.SubmittedAt, null, false)).FirstOrDefault(),
                 Submissions = q.Submissions.Count,
                 Awaiting = q.Submissions.Count(s => s.Status == SubmissionStatus.AwaitingReview),
             })
             .ToListAsync(ct);
+        var now = time.GetUtcNow();
         return quizzes
             .GroupBy(q => q.SectionId)
             .ToDictionary(g => g.Key, g => g.Select(q => new QuizSummaryDto(
-                q.Id, q.Title, q.Required, q.DueAt, q.Visible, q.QuestionCount, q.MaxScore, q.Mine,
+                q.Id, q.Title, q.Required, q.DueAt, q.Visible, q.QuestionCount, q.MaxScore, SummaryFor(q.Mine, q.PassPercent, q.ResultAfterDue, q.DueAt, now, canManage),
                 canManage ? q.Submissions : null, canManage ? q.Awaiting : null)).ToList());
+    }
+
+    private static SubmissionSummaryDto? SummaryFor(SubmissionSummaryDto? mine, int? passPercent, bool resultAfterDue, DateTimeOffset? dueAt, DateTimeOffset now, bool canManage)
+    {
+        if (mine is null) return null;
+        if (!canManage && QuizRules.IsResultHidden(resultAfterDue, dueAt, now)) return mine with { Score = 0, Status = SubmissionStatus.AwaitingReview, ResultHidden = true };
+        return mine with { Passed = mine.Status == SubmissionStatus.Graded ? QuizRules.Passed(passPercent, mine.Score, mine.MaxScore) : null };
     }
 
     private static async Task<QuizDetailDto> DetailAsync(AppDbContext db, Loaded l, TimeProvider time, FileLinks links, CancellationToken ct)
     {
         var quiz = l.Quiz;
         var manage = l.Access.CanManage;
-        var mine = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User).ThenInclude(u => u!.Circle)
-            .FirstOrDefaultAsync(s => s.QuizId == quiz.Id && s.UserId == l.Access.User.Id, ct);
-        var reveal = manage || mine is not null;
-        var questions = quiz.Questions.OrderBy(q => q.Position).Select(q => ToQuestionDto(q, reveal, links)).ToList();
+        var userId = l.Access.User.Id;
+        var now = time.GetUtcNow();
+        var all = await db.QuizSubmissions.AsNoTracking().Include(s => s.Answers).Include(s => s.User).ThenInclude(u => u!.Circle)
+            .Where(s => s.QuizId == quiz.Id && s.UserId == userId).ToListAsync(ct);
+        var mine = all.OrderByDescending(s => s.Score).ThenByDescending(s => s.Attempt).FirstOrDefault();
+        var used = all.Count;
+        var attemptsLeft = used < quiz.MaxAttempts;
+        var hidden = !manage && mine is not null && QuizRules.IsResultHidden(quiz.ResultAfterDue, quiz.DueAt, now);
+        var reveal = QuizRules.AreSolutionsVisible(manage, mine is not null, hidden, attemptsLeft);
+        var attempt = Math.Min(used + 1, quiz.MaxAttempts);
+        var started = manage || !attemptsLeft ? null : await db.QuizStarts.AsNoTracking().Where(x => x.QuizId == quiz.Id && x.UserId == userId && x.Attempt == used + 1).Select(x => (DateTimeOffset?)x.StartedAt).FirstOrDefaultAsync(ct);
+        IEnumerable<QuizQuestion> ordered = quiz.Questions.OrderBy(q => q.Position);
+        if (!manage && quiz.ShuffleQuestions) ordered = ordered.OrderBy(q => ShuffleKey(userId, attempt, q.Id));
+        var questions = ordered.Select(q => ToQuestionDto(q, reveal, links, !manage && quiz.ShuffleQuestions ? (userId, attempt) : null)).ToList();
         var hasSubmissions = manage && await db.QuizSubmissions.AnyAsync(s => s.QuizId == quiz.Id, ct);
-        var canSubmit = QuizRules.CanSubmit(manage, l.Access.Course.Status, quiz.Visible, quiz.DueAt, time.GetUtcNow(), mine is not null);
+        var canSubmit = QuizRules.CanSubmit(manage, l.Access.Course.Status, quiz.Visible, quiz.DueAt, now, !attemptsLeft);
+        SubmissionDto? dto = null;
+        if (mine is not null)
+        {
+            dto = ToDto(mine, links);
+            if (hidden) dto = dto with { Score = 0, Status = SubmissionStatus.AwaitingReview, Answers = dto.Answers.Select(a => a with { Points = null }).ToList() };
+            else if (!reveal) dto = dto with { Answers = dto.Answers.Select(a => a with { Points = null }).ToList() };
+        }
+        bool? passed = mine is not null && !hidden && mine.Status == SubmissionStatus.Graded ? QuizRules.Passed(quiz.PassPercent, mine.Score, mine.MaxScore) : null;
         return new QuizDetailDto(quiz.Id, quiz.SectionId, quiz.Title, quiz.Description, quiz.Required, quiz.DueAt, quiz.Visible,
-            MaxScore(quiz), questions, manage, canSubmit, hasSubmissions, mine is null ? null : ToDto(mine, links), ETags.Format(quiz.Version));
+            MaxScore(quiz), questions, manage, canSubmit, hasSubmissions, dto, ETags.Format(quiz.Version),
+            quiz.TimeLimitMinutes, quiz.ShuffleQuestions, quiz.MaxAttempts, quiz.PassPercent, quiz.ResultAfterDue,
+            used, started, hidden, reveal, passed);
     }
+
+    /// <summary>Feste, aber je Person und Versuch andere Reihenfolge (stabil über Seitenaufrufe, ohne Zustand zu speichern).</summary>
+    private static int ShuffleKey(Guid userId, int attempt, Guid itemId) =>
+        BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{userId:N}|{attempt}|{itemId:N}")), 0);
 
     /// <summary>
     /// Vor der Abgabe bleiben Lösungen verborgen: Lücken- und Kurzantworten ohne Text, Zuordnung nur die
     /// linke Seite (rechte Seiten getrennt und sortiert), Reihenfolge in zufälliger, aber fester Ordnung.
     /// </summary>
-    private static QuestionDto ToQuestionDto(QuizQuestion q, bool reveal, FileLinks links)
+    private static QuestionDto ToQuestionDto(QuizQuestion q, bool reveal, FileLinks links, (Guid UserId, int Attempt)? shuffle = null)
     {
         var ordered = q.Options.OrderBy(o => o.Position).ToList();
         var choices = q.Kind == QuestionKind.Matching
             ? ordered.Select(o => QuestionScoring.SplitPair(o.Text)?.Right ?? string.Empty).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList()
             : [];
-        IEnumerable<QuizOption> shown = !reveal && q.Kind == QuestionKind.Ordering ? ordered.OrderBy(o => o.Id) : ordered;
+        IEnumerable<QuizOption> shown = !reveal && q.Kind == QuestionKind.Ordering ? ordered.OrderBy(o => o.Id)
+            : !reveal && shuffle is { } sh && q.Kind is QuestionKind.SingleChoice or QuestionKind.MultipleChoice ? ordered.OrderBy(o => ShuffleKey(sh.UserId, sh.Attempt, o.Id))
+            : ordered;
         var options = shown.Select(o => new OptionDto(
             o.Id,
             reveal ? o.Text : q.Kind switch
@@ -158,7 +200,7 @@ public static class QuizEndpoints
         s.Id, s.UserId, s.User?.DisplayName ?? string.Empty, s.User?.Username ?? string.Empty, s.Status, s.Score, s.MaxScore, s.SubmittedAt, s.GradedAt,
         s.Answers.Select(a => new AnswerDto(a.QuestionId, ParseIds(a.SelectedOptionIds), a.Text, a.Points, a.FileName, a.FileSize, a.FileKey is null ? null : links.CreateQuizFile(a.Id))).ToList(),
         s.User?.CircleStatus == CircleStatus.Confirmed ? s.User.CircleId : null,
-        s.User?.CircleStatus == CircleStatus.Confirmed ? s.User.Circle?.Name : null);
+        s.User?.CircleStatus == CircleStatus.Confirmed ? s.User.Circle?.Name : null, s.Attempt);
 
     private static List<Guid> ParseIds(string value) =>
         value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => Guid.TryParse(v, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList();
@@ -169,6 +211,7 @@ public static class QuizEndpoints
     {
         if (Validation.QuizTitleError(req.Title) is { } titleError) return Problems.BadRequest(titleError);
         if ((req.Description?.Length ?? 0) > Validation.QuizDescriptionMax) return Problems.BadRequest($"Die Beschreibung darf höchstens {Validation.QuizDescriptionMax} Zeichen haben.");
+        if (Validation.QuizOptionsError(req.TimeLimitMinutes, req.MaxAttempts ?? 1, req.PassPercent, req.ResultAfterDue, req.DueAt) is { } optionsError) return Problems.BadRequest(optionsError);
         if (req.Questions is null) return null;
         if (req.Questions.Count == 0) return Problems.BadRequest("Bitte mindestens eine Frage anlegen.");
         if (req.Questions.Count > Validation.QuestionsMax) return Problems.BadRequest($"Höchstens {Validation.QuestionsMax} Fragen je Quiz.");
@@ -213,6 +256,11 @@ public static class QuizEndpoints
             Required = req.Required,
             DueAt = req.DueAt,
             Visible = req.Visible,
+            TimeLimitMinutes = req.TimeLimitMinutes,
+            ShuffleQuestions = req.ShuffleQuestions,
+            MaxAttempts = req.MaxAttempts ?? 1,
+            PassPercent = req.PassPercent,
+            ResultAfterDue = req.ResultAfterDue,
             Position = position,
             CreatedById = access.User.Id,
             CreatedAt = now,
@@ -262,6 +310,12 @@ public static class QuizEndpoints
         quiz.Required = req.Required;
         quiz.DueAt = req.DueAt;
         quiz.Visible = req.Visible;
+        // Optionen ändern bewertete Versuche nicht rückwirkend, gelten aber ab sofort für laufende Quizze.
+        quiz.TimeLimitMinutes = req.TimeLimitMinutes;
+        quiz.ShuffleQuestions = req.ShuffleQuestions;
+        quiz.MaxAttempts = req.MaxAttempts ?? 1;
+        quiz.PassPercent = req.PassPercent;
+        quiz.ResultAfterDue = req.ResultAfterDue;
         quiz.UpdatedAt = time.GetUtcNow();
         quiz.Version = Guid.NewGuid();
         CourseEndpoints.Touch(l.Access.Course, time);
@@ -384,15 +438,22 @@ public static class QuizEndpoints
         var quiz = l!.Quiz;
         var user = l.Access.User;
         var now = time.GetUtcNow();
-        var already = await db.QuizSubmissions.AnyAsync(s => s.QuizId == quizId && s.UserId == user.Id, ct);
+        var used = await db.QuizSubmissions.CountAsync(s => s.QuizId == quizId && s.UserId == user.Id, ct);
         if (l.Access.CanManage) return Problems.BadRequest("Als Kursleitung kannst du das Quiz ansehen, aber nicht abgeben.");
-        if (already) return Problems.Conflict("Du hast dieses Quiz schon abgegeben.");
+        if (used >= quiz.MaxAttempts) return Problems.Conflict(quiz.MaxAttempts == 1 ? "Du hast dieses Quiz schon abgegeben." : "Du hast alle Versuche aufgebraucht.");
+        var attempt = used + 1;
+        if (quiz.TimeLimitMinutes is not null)
+        {
+            var startedAt = await db.QuizStarts.AsNoTracking().Where(x => x.QuizId == quizId && x.UserId == user.Id && x.Attempt == attempt).Select(x => (DateTimeOffset?)x.StartedAt).FirstOrDefaultAsync(ct);
+            if (startedAt is null) return Problems.BadRequest("Bitte den Test zuerst starten.");
+            if (QuizRules.IsTimeUp(quiz.TimeLimitMinutes, startedAt.Value, now)) return Problems.BadRequest("Die Zeit ist abgelaufen. Diese Abgabe wird nicht mehr angenommen.");
+        }
         if (QuizRules.IsOverdue(quiz.DueAt, now)) return Problems.BadRequest("Die Frist ist abgelaufen. Eine Abgabe ist nicht mehr möglich.");
         if (!QuizRules.CanSubmit(false, l.Access.Course.Status, quiz.Visible, quiz.DueAt, now, false)) return Problems.BadRequest("Dieses Quiz nimmt gerade keine Abgaben an.");
 
         var answers = (req.Answers ?? []).GroupBy(a => a.QuestionId).ToDictionary(g => g.Key, g => g.First());
         if (answers.Keys.Any(k => quiz.Questions.All(q => q.Id != k))) return Problems.BadRequest("Die Fragen haben sich geändert. Bitte das Quiz neu laden.");
-        var submission = new QuizSubmission { QuizId = quizId, UserId = user.Id, SubmittedAt = now, MaxScore = MaxScore(quiz) };
+        var submission = new QuizSubmission { QuizId = quizId, UserId = user.Id, SubmittedAt = now, MaxScore = MaxScore(quiz), Attempt = attempt };
         var savedKeys = new List<string>();
         try
         {
@@ -428,7 +489,7 @@ public static class QuizEndpoints
             }
             Rescore(submission);
             db.QuizSubmissions.Add(submission);
-            Audit.Add(db, time, user.Id, "quiz.submitted", "quiz", quizId, $"{submission.Score}/{submission.MaxScore}");
+            Audit.Add(db, time, user.Id, "quiz.submitted", "quiz", quizId, $"Versuch {attempt}: {submission.Score}/{submission.MaxScore}");
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -437,13 +498,49 @@ public static class QuizEndpoints
             {
                 // Doppelte Abgabe aus zwei Fenstern: eindeutiger Index greift.
                 await MaterialEndpoints.DeleteFilesAsync(files, savedKeys, logs);
-                return Problems.Conflict("Du hast dieses Quiz schon abgegeben.");
+                return Problems.Conflict("Dieser Versuch wurde schon abgegeben.");
             }
         }
         catch
         {
             await MaterialEndpoints.DeleteFilesAsync(files, savedKeys, logs);
             throw;
+        }
+        return Results.Ok(await DetailAsync(db, l, time, links, ct));
+    }
+
+    /// <summary>
+    /// Beginnt einen Versuch (nötig bei Zeitlimit; der Server misst die Zeit). Ist die Zeit eines früheren Starts
+    /// abgelaufen, ohne dass abgegeben wurde, verfällt der Versuch mit 0 Punkten und der nächste beginnt.
+    /// </summary>
+    private static async Task<IResult> Start(Guid id, Guid quizId, HttpContext http, AppDbContext db, TimeProvider time, FileLinks links, CancellationToken ct)
+    {
+        var (l, error) = await LoadAsync(db, id, quizId, http, ct);
+        if (error is not null) return error;
+        var quiz = l!.Quiz;
+        var user = l.Access.User;
+        var now = time.GetUtcNow();
+        if (l.Access.CanManage) return Problems.BadRequest("Als Kursleitung kannst du das Quiz ansehen, aber nicht starten.");
+        var used = await db.QuizSubmissions.CountAsync(s => s.QuizId == quizId && s.UserId == user.Id, ct);
+        if (!QuizRules.CanSubmit(false, l.Access.Course.Status, quiz.Visible, quiz.DueAt, now, used >= quiz.MaxAttempts))
+            return Problems.BadRequest("Dieses Quiz nimmt gerade keine Abgaben an.");
+        var attempt = used + 1;
+        var start = await db.QuizStarts.FirstOrDefaultAsync(x => x.QuizId == quizId && x.UserId == user.Id && x.Attempt == attempt, ct);
+        if (start is not null && QuizRules.IsTimeUp(quiz.TimeLimitMinutes, start.StartedAt, now))
+        {
+            var forfeited = new QuizSubmission { QuizId = quizId, UserId = user.Id, Attempt = attempt, SubmittedAt = start.StartedAt.AddMinutes(quiz.TimeLimitMinutes!.Value), MaxScore = MaxScore(quiz), Status = SubmissionStatus.Graded };
+            db.QuizSubmissions.Add(forfeited);
+            Audit.Add(db, time, user.Id, "quiz.timeout", "quiz", quizId, $"Versuch {attempt}: Zeit abgelaufen");
+            await db.SaveChangesAsync(ct);
+            if (attempt >= quiz.MaxAttempts) return Problems.Conflict("Die Zeit ist abgelaufen und es gibt keinen weiteren Versuch.");
+            attempt++;
+            start = null;
+        }
+        if (start is null)
+        {
+            db.QuizStarts.Add(new QuizStart { QuizId = quizId, UserId = user.Id, Attempt = attempt, StartedAt = now });
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) { /* parallele Anfrage hat den Start schon angelegt */ }
         }
         return Results.Ok(await DetailAsync(db, l, time, links, ct));
     }

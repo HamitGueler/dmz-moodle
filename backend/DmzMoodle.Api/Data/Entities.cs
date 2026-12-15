@@ -103,6 +103,12 @@ public sealed class Quiz
     /// <summary>Abgabefrist; null = keine Frist.</summary>
     public DateTimeOffset? DueAt { get; set; }
     public bool Visible { get; set; }
+    /// <summary>Abschlusstest-Optionen: Zeitlimit (Minuten), Fragen mischen, Versuche, Bestehensgrenze (%), Ergebnis erst nach der Frist.</summary>
+    public int? TimeLimitMinutes { get; set; }
+    public bool ShuffleQuestions { get; set; }
+    public int MaxAttempts { get; set; } = 1;
+    public int? PassPercent { get; set; }
+    public bool ResultAfterDue { get; set; }
     public int Position { get; set; }
     public Guid CreatedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -155,6 +161,8 @@ public sealed class QuizSubmission
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid QuizId { get; set; }
     public Guid UserId { get; set; }
+    /// <summary>Nummer des Versuchs ab 1.</summary>
+    public int Attempt { get; set; } = 1;
     public DateTimeOffset SubmittedAt { get; set; }
     public SubmissionStatus Status { get; set; }
     /// <summary>Erreichte Punkte; bei AwaitingReview nur die schon bewerteten.</summary>
@@ -268,4 +276,14 @@ public sealed class Notice
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public Guid Version { get; set; } = Guid.NewGuid();
+}
+
+/// <summary>Beginn eines Versuchs bei Quizzen mit Zeitlimit; der Server rechnet die Zeit, nicht die App.</summary>
+public sealed class QuizStart
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid QuizId { get; set; }
+    public Guid UserId { get; set; }
+    public int Attempt { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
 }

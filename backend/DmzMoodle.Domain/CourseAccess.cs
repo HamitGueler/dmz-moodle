@@ -84,6 +84,24 @@ public static class QuizRules
     /// <summary>Abgeben: nicht als Kursleitung, nur einmal, nur sichtbar, im veröffentlichten Kurs und vor der Frist.</summary>
     public static bool CanSubmit(bool canManage, CourseStatus status, bool quizVisible, DateTimeOffset? dueAt, DateTimeOffset now, bool alreadySubmitted) =>
         !canManage && !alreadySubmitted && quizVisible && status == CourseStatus.Published && !IsOverdue(dueAt, now);
+
+    /// <summary>Zusatzzeit für Übertragung und Uhrabweichung beim Zeitlimit.</summary>
+    public static readonly TimeSpan TimeGrace = TimeSpan.FromSeconds(30);
+
+    /// <summary>Abgabe nach Ablauf des Zeitlimits (plus Zusatzzeit)? Ohne Limit nie.</summary>
+    public static bool IsTimeUp(int? timeLimitMinutes, DateTimeOffset startedAt, DateTimeOffset now) =>
+        timeLimitMinutes is { } m && now > startedAt.AddMinutes(m) + TimeGrace;
+
+    /// <summary>Ergebnis erst nach der Frist: bis dahin sehen Teilnehmende weder Punkte noch Lösungen.</summary>
+    public static bool IsResultHidden(bool resultAfterDue, DateTimeOffset? dueAt, DateTimeOffset now) => resultAfterDue && dueAt is { } due && now <= due;
+
+    /// <summary>Lösungen erst, wenn keine Wiederholung mehr möglich ist (sonst wären sie für den nächsten Versuch verraten).</summary>
+    public static bool AreSolutionsVisible(bool canManage, bool hasSubmission, bool resultHidden, bool attemptsLeft) =>
+        canManage || (hasSubmission && !resultHidden && !attemptsLeft);
+
+    /// <summary>Bestanden: Punkte erreichen die Grenze in Prozent; ohne Grenze null.</summary>
+    public static bool? Passed(int? passPercent, int score, int maxScore) =>
+        passPercent is { } p ? maxScore > 0 && score * 100 >= p * maxScore : null;
 }
 
 /// <summary>

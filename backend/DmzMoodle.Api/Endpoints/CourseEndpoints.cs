@@ -125,7 +125,7 @@ public static class CourseEndpoints
         course.Version = Guid.NewGuid();
     }
 
-    internal static async Task<CourseDetailDto> DetailAsync(AppDbContext db, Access access, FileLinks links, CancellationToken ct)
+    internal static async Task<CourseDetailDto> DetailAsync(AppDbContext db, Access access, FileLinks links, CancellationToken ct, TimeProvider? time = null)
     {
         var c = access.Course;
         var teachers = await db.CourseMembers.Where(m => m.CourseId == c.Id && m.Role == CourseRole.Teacher)
@@ -133,7 +133,7 @@ public static class CourseEndpoints
         var students = await db.CourseMembers.CountAsync(m => m.CourseId == c.Id && m.Role == CourseRole.Student, ct);
         var sections = await db.Sections.AsNoTracking().Include(s => s.Materials).Where(s => s.CourseId == c.Id).OrderBy(s => s.Position).ToListAsync(ct);
         var shown = sections.Where(s => CourseAccess.CanSeeSection(access.CanManage, s.Visible)).ToList();
-        var quizzes = await QuizEndpoints.SummariesAsync(db, shown.Select(s => s.Id).ToList(), access.User.Id, access.CanManage, ct);
+        var quizzes = await QuizEndpoints.SummariesAsync(db, shown.Select(s => s.Id).ToList(), access.User.Id, access.CanManage, time ?? TimeProvider.System, ct);
         var visible = shown.Select(s => SectionDto.From(s, quizzes.GetValueOrDefault(s.Id))).ToList();
         var circles = await CirclesOfAsync(db, c.Id, ct);
         return new CourseDetailDto(
@@ -408,6 +408,11 @@ public static class CourseEndpoints
                         Required = q.Required,
                         DueAt = q.DueAt,
                         Visible = q.Visible,
+                        TimeLimitMinutes = q.TimeLimitMinutes,
+                        ShuffleQuestions = q.ShuffleQuestions,
+                        MaxAttempts = q.MaxAttempts,
+                        PassPercent = q.PassPercent,
+                        ResultAfterDue = q.ResultAfterDue,
                         Position = q.Position,
                         CreatedById = access.User.Id,
                         CreatedAt = now,
@@ -584,7 +589,7 @@ public static class CourseEndpoints
         section.Version = Guid.NewGuid();
         Touch(access.Course, time);
         if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
-        var sectionQuizzes = await QuizEndpoints.SummariesAsync(db, [section.Id], access.User.Id, access.CanManage, ct);
+        var sectionQuizzes = await QuizEndpoints.SummariesAsync(db, [section.Id], access.User.Id, access.CanManage, time, ct);
         return Results.Ok(SectionDto.From(section, sectionQuizzes.GetValueOrDefault(section.Id)));
     }
 
@@ -630,7 +635,7 @@ public static class CourseEndpoints
         }
         Touch(access.Course, time);
         if (!await TrySaveAsync(db, ct)) return Problems.Conflict();
-        var quizzes = await QuizEndpoints.SummariesAsync(db, sections.Select(s => s.Id).ToList(), access.User.Id, access.CanManage, ct);
+        var quizzes = await QuizEndpoints.SummariesAsync(db, sections.Select(s => s.Id).ToList(), access.User.Id, access.CanManage, time, ct);
         return Results.Ok(sections.OrderBy(s => s.Position).Select(s => SectionDto.From(s, quizzes.GetValueOrDefault(s.Id))).ToList());
     }
 

@@ -213,6 +213,19 @@ public static partial class Validation
             : "Bitte eine Audiodatei (MP3, M4A, WAV, OGG, WebM) wählen.";
     }
 
+    public const int TimeLimitMax = 300;
+    public const int AttemptsMax = 5;
+
+    /// <summary>Prüfung der Abschlusstest-Optionen eines Quiz.</summary>
+    public static string? QuizOptionsError(int? timeLimitMinutes, int maxAttempts, int? passPercent, bool resultAfterDue, DateTimeOffset? dueAt)
+    {
+        if (timeLimitMinutes is < 1 or > TimeLimitMax) return $"Das Zeitlimit liegt zwischen 1 und {TimeLimitMax} Minuten.";
+        if (maxAttempts is < 1 or > AttemptsMax) return $"Erlaubt sind 1 bis {AttemptsMax} Versuche.";
+        if (passPercent is < 1 or > 100) return "Die Bestehensgrenze liegt zwischen 1 und 100 Prozent.";
+        if (resultAfterDue && dueAt is null) return "„Ergebnis erst nach der Frist“ braucht eine Frist.";
+        return null;
+    }
+
     public static string? QuizTitleError(string? title)
     {
         var trimmed = title?.Trim() ?? string.Empty;

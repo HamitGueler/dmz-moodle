@@ -410,14 +410,29 @@ namespace DmzMoodle.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("DueAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<int>("MaxAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PassPercent")
+                        .HasColumnType("int");
+
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
                     b.Property<bool>("Required")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("ResultAfterDue")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("SectionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ShuffleQuestions")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("TimeLimitMinutes")
+                        .HasColumnType("int");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -438,7 +453,10 @@ namespace DmzMoodle.Api.Data.Migrations
 
                     b.HasIndex("SectionId", "Position");
 
-                    b.ToTable("Quizzes");
+                    b.ToTable("Quizzes", t =>
+                        {
+                            t.HasCheckConstraint("CK_Quizzes_Options", "\"MaxAttempts\" BETWEEN 1 AND 5 AND (\"TimeLimitMinutes\" IS NULL OR \"TimeLimitMinutes\" BETWEEN 1 AND 300) AND (\"PassPercent\" IS NULL OR \"PassPercent\" BETWEEN 1 AND 100)");
+                        });
                 });
 
             modelBuilder.Entity("DmzMoodle.Api.Data.QuizAnswer", b =>
@@ -599,11 +617,42 @@ namespace DmzMoodle.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DmzMoodle.Api.Data.QuizStart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("QuizId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("QuizId", "UserId", "Attempt")
+                        .IsUnique();
+
+                    b.ToTable("QuizStarts");
+                });
+
             modelBuilder.Entity("DmzMoodle.Api.Data.QuizSubmission", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("int");
 
                     b.Property<DateTimeOffset?>("GradedAt")
                         .HasColumnType("datetimeoffset");
@@ -633,7 +682,7 @@ namespace DmzMoodle.Api.Data.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.HasIndex("QuizId", "UserId")
+                    b.HasIndex("QuizId", "UserId", "Attempt")
                         .IsUnique();
 
                     b.ToTable("QuizSubmissions", t =>
@@ -868,6 +917,21 @@ namespace DmzMoodle.Api.Data.Migrations
                         .WithMany("Questions")
                         .HasForeignKey("QuizId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DmzMoodle.Api.Data.QuizStart", b =>
+                {
+                    b.HasOne("DmzMoodle.Api.Data.Quiz", null)
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DmzMoodle.Api.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 

@@ -97,3 +97,49 @@ public class CourseAccessTests
         Assert.False(CourseAccess.CanAssignCircles(UserRole.Student));
     }
 }
+
+/// <summary>Abschlusstest-Optionen: Zeitlimit, Bestehensgrenze, verzögertes Ergebnis.</summary>
+public class QuizOptionRulesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Zeitlimit_gilt_mit_Zusatzzeit()
+    {
+        Assert.False(QuizRules.IsTimeUp(null, Now.AddDays(-5), Now));
+        Assert.False(QuizRules.IsTimeUp(30, Now.AddMinutes(-30), Now.AddSeconds(29)));
+        Assert.True(QuizRules.IsTimeUp(30, Now.AddMinutes(-31), Now));
+    }
+
+    [Theory]
+    [InlineData(50, 5, 10, true)]
+    [InlineData(50, 4, 10, false)]
+    [InlineData(100, 10, 10, true)]
+    public void Bestehensgrenze_in_Prozent(int percent, int score, int max, bool expected) =>
+        Assert.Equal(expected, QuizRules.Passed(percent, score, max));
+
+    [Fact]
+    public void Ohne_Grenze_gibt_es_kein_Urteil() => Assert.Null(QuizRules.Passed(null, 5, 10));
+
+    [Fact]
+    public void Ergebnis_und_Loesungen_erst_nach_Frist_und_letztem_Versuch()
+    {
+        Assert.True(QuizRules.IsResultHidden(true, Now.AddHours(1), Now));
+        Assert.False(QuizRules.IsResultHidden(true, Now.AddHours(-1), Now));
+        Assert.False(QuizRules.IsResultHidden(false, Now.AddHours(1), Now));
+        Assert.True(QuizRules.AreSolutionsVisible(true, false, false, true));
+        Assert.False(QuizRules.AreSolutionsVisible(false, true, false, true));
+        Assert.False(QuizRules.AreSolutionsVisible(false, true, true, false));
+        Assert.True(QuizRules.AreSolutionsVisible(false, true, false, false));
+    }
+
+    [Theory]
+    [InlineData(null, 1, null, false, false)]
+    [InlineData(0, 1, null, false, true)]
+    [InlineData(301, 1, null, false, true)]
+    [InlineData(30, 6, null, false, true)]
+    [InlineData(30, 3, 0, false, true)]
+    [InlineData(30, 3, 60, true, true)]
+    public void Optionen_werden_geprueft(int? limit, int attempts, int? pass, bool afterDue, bool invalid) =>
+        Assert.Equal(invalid, Validation.QuizOptionsError(limit, attempts, pass, afterDue, null) is not null);
+}

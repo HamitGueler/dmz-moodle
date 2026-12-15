@@ -21,6 +21,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<QuizSubmission> QuizSubmissions => Set<QuizSubmission>();
     public DbSet<QuizAnswer> QuizAnswers => Set<QuizAnswer>();
     public DbSet<QuizImage> QuizImages => Set<QuizImage>();
+    public DbSet<QuizStart> QuizStarts => Set<QuizStart>();
     public DbSet<ClientError> ClientErrors => Set<ClientError>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -103,6 +104,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(q => q.Description).HasMaxLength(2000);
             e.Property(q => q.Version).IsConcurrencyToken();
             e.HasIndex(q => new { q.SectionId, q.Position });
+            e.ToTable(t => t.HasCheckConstraint("CK_Quizzes_Options", "\"MaxAttempts\" BETWEEN 1 AND 5 AND (\"TimeLimitMinutes\" IS NULL OR \"TimeLimitMinutes\" BETWEEN 1 AND 300) AND (\"PassPercent\" IS NULL OR \"PassPercent\" BETWEEN 1 AND 100)"));
             e.HasMany(q => q.Questions).WithOne().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(q => q.Submissions).WithOne().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -136,11 +138,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<QuizSubmission>(e =>
         {
-            e.HasIndex(s => new { s.QuizId, s.UserId }).IsUnique();
+            e.HasIndex(s => new { s.QuizId, s.UserId, s.Attempt }).IsUnique();
             e.HasIndex(s => s.UserId);
             e.HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(s => s.Answers).WithOne().HasForeignKey(a => a.SubmissionId).OnDelete(DeleteBehavior.Cascade);
             e.ToTable(t => t.HasCheckConstraint("CK_QuizSubmissions_Score", "\"Score\" >= 0 AND \"Score\" <= \"MaxScore\""));
+        });
+
+        modelBuilder.Entity<QuizStart>(e =>
+        {
+            e.HasIndex(x => new { x.QuizId, x.UserId, x.Attempt }).IsUnique();
+            e.HasOne<Quiz>().WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
         });
 
         modelBuilder.Entity<QuizAnswer>(e =>

@@ -32,6 +32,8 @@ public static partial class Validation
     public const int QuestionsMax = 50;
     public const int OptionsMax = 10;
     public const int PointsMax = 100;
+    public const int NoticeTitleMax = 120;
+    public const int NoticeBodyMax = 2000;
 
     /// <summary>Bannerfarben: ruhige Töne passend zu Marineblau und Beige, alle mit weißer Schrift lesbar (Kontrast ≥ 4,5:1).</summary>
     public static readonly IReadOnlyList<string> BannerColors = ["#2F404C", "#3E6B73", "#5B4E7A", "#7A5A3A", "#2E6B47", "#1F5A8A", "#8A4B5C", "#4E5D2E"];
@@ -102,6 +104,24 @@ public static partial class Validation
         var trimmed = title?.Trim() ?? string.Empty;
         if (trimmed.Length < 3) return "Der Kurstitel braucht mindestens 3 Zeichen.";
         return trimmed.Length > CourseTitleMax ? $"Der Kurstitel darf höchstens {CourseTitleMax} Zeichen haben." : null;
+    }
+
+    public static string? NoticeTitleError(string? title)
+    {
+        var trimmed = title?.Trim() ?? string.Empty;
+        if (trimmed.Length < 3) return "Der Titel braucht mindestens 3 Zeichen.";
+        return trimmed.Length > NoticeTitleMax ? $"Der Titel darf höchstens {NoticeTitleMax} Zeichen haben." : null;
+    }
+
+    public static string? NoticeBodyError(string? body) =>
+        (body?.Length ?? 0) > NoticeBodyMax ? $"Der Text darf höchstens {NoticeBodyMax} Zeichen haben." : null;
+
+    /// <summary>Ablaufdatum muss in der Zukunft und nach dem Termin liegen (sonst wäre der Hinweis sofort weg).</summary>
+    public static string? NoticeDatesError(DateTimeOffset? dueAt, DateTimeOffset? expiresAt, DateTimeOffset now)
+    {
+        if (expiresAt is { } end && end <= now) return "Das Ablaufdatum muss in der Zukunft liegen.";
+        if (expiresAt is { } e && dueAt is { } due && e < due) return "Das Ablaufdatum darf nicht vor dem Termin liegen.";
+        return null;
     }
 
     public static string? CourseDescriptionError(string? description) =>

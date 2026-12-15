@@ -228,3 +228,24 @@ public sealed class AuditEntry
     public required string EntityId { get; set; }
     public string? Note { get; set; }
 }
+
+/// <summary>
+/// Hinweis oder Termin (README, Abschnitt 5 „Hinweise und Fristen“), z. B. „Diese Woche fällt der Kreis aus“
+/// oder „Referat bis 20.12.“. Gehört genau zu einem Kurs oder einem Kreis (CHECK in der Datenbank).
+/// </summary>
+public sealed class Notice
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? CourseId { get; set; }
+    public Guid? CircleId { get; set; }
+    public required string Title { get; set; }
+    public string Body { get; set; } = string.Empty;
+    /// <summary>Termin oder Frist; null = reiner Hinweis.</summary>
+    public DateTimeOffset? DueAt { get; set; }
+    /// <summary>Ab diesem Zeitpunkt ausgeblendet; null = bleibt, bis jemand ihn löscht.</summary>
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public Guid Version { get; set; } = Guid.NewGuid();
+}

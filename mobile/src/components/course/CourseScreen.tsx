@@ -18,6 +18,7 @@ import { useCourseActions } from '../../data/queries';
 import type { CourseDetail, CourseStatus } from '../../data/types';
 import { useIsWide } from '../../theme/useLayout';
 import { useCourseRoute, useUp } from '../../navigation/courseRoute';
+import { NoticeList } from '../notices/NoticeList';
 import { coursePath } from '../../domain/paths';
 
 type Pending = { kind: 'status'; status: CourseStatus; title: string; message: string; confirm: string } | { kind: 'delete' } | { kind: 'copy' } | null;
@@ -84,7 +85,10 @@ export function CourseScreen({ tab }: { tab: CourseTab }) {
               onChange={(t: CourseTab) => router.replace(t === 'inhalte' ? base : `${base}/teilnehmende`)}
             />
             {tab === 'inhalte' ? (
-              <SectionList course={c} actions={actions} />
+              <>
+                <NoticeList target={{ courseId: c.id }} canPost={c.permissions.canEditContent} placeholder="Samstag fällt der Unterricht aus" />
+                <SectionList course={c} actions={actions} />
+              </>
             ) : (
               <MembersPanel course={c} actions={actions} currentUserId={user.id} onLeft={() => router.replace('/kurse')} />
             )}

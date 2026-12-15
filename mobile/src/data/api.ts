@@ -28,6 +28,9 @@ import type {
   User,
   UserRole,
   UserSuggestion,
+  Agenda,
+  Notice,
+  NoticeInput,
 } from './types';
 
 /**
@@ -312,6 +315,21 @@ export class ApiClient {
   // ---------- Quizze ----------
   createQuiz(id: string, sectionId: string, input: QuizInput) {
     return this.request<QuizDetail>('POST', `/courses/${id}/sections/${sectionId}/quizzes`, input);
+  }
+  agenda() {
+    return this.request<Agenda>('GET', '/agenda');
+  }
+  notices(target: { courseId: string } | { circleId: string }) {
+    return this.request<Notice[]>('GET', 'courseId' in target ? `/courses/${target.courseId}/notices` : `/circles/${target.circleId}/notices`);
+  }
+  createNotice(target: { courseId: string } | { circleId: string }, input: NoticeInput) {
+    return this.request<Notice>('POST', 'courseId' in target ? `/courses/${target.courseId}/notices` : `/circles/${target.circleId}/notices`, input);
+  }
+  updateNotice(id: string, input: NoticeInput, version: string) {
+    return this.request<Notice>('PUT', `/notices/${id}`, input, { ifMatch: version });
+  }
+  deleteNotice(id: string) {
+    return this.request<void>('DELETE', `/notices/${id}`);
   }
   quiz(id: string, quizId: string) {
     return this.request<QuizDetail>('GET', `/courses/${id}/quizzes/${quizId}`);

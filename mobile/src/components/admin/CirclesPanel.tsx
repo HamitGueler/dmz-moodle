@@ -20,6 +20,7 @@ import type { CircleMember, CircleOverview, UserSuggestion } from '../../data/ty
 import { plural, roleLabel } from '../../domain/format';
 import { canManageCircles } from '../../domain/rules';
 import { circleNameError } from '../../domain/validation';
+import { NoticeList } from '../notices/NoticeList';
 import { useIsWide } from '../../theme/useLayout';
 
 /**
@@ -133,6 +134,8 @@ function CircleDetail({ circle, circles, admin }: { circle: CircleOverview; circ
           ))}
         </Panel>
       )}
+
+      <NoticeList key={circle.id} target={{ circleId: circle.id }} canPost placeholder="Diese Woche fällt der Kreis aus" />
 
       <AddPersonCard circle={circle} />
 

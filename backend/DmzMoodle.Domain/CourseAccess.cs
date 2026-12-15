@@ -85,3 +85,22 @@ public static class QuizRules
     public static bool CanSubmit(bool canManage, CourseStatus status, bool quizVisible, DateTimeOffset? dueAt, DateTimeOffset now, bool alreadySubmitted) =>
         !canManage && !alreadySubmitted && quizVisible && status == CourseStatus.Published && !IsOverdue(dueAt, now);
 }
+
+/// <summary>
+/// Hinweise und Termine (README, Abschnitt 5 „Hinweise und Fristen“): gehören zu einem Kurs oder zu einem
+/// Kreis, mit optionalem Termin und Ablaufdatum. Nach dem Ablauf verschwinden sie von selbst.
+/// </summary>
+public static class NoticeRules
+{
+    /// <summary>Kurs-Hinweise schreibt, wer den Kursinhalt ändern darf.</summary>
+    public static bool CanPostToCourse(UserRole role, CourseRole? membership, CourseStatus status) => CourseAccess.CanEditContent(role, membership, status);
+
+    /// <summary>Kreis-Hinweise schreiben Lehrkräfte und Admins (wie Kreise zuordnen).</summary>
+    public static bool CanPostToCircle(UserRole role) => CourseAccess.CanAssignCircles(role);
+
+    /// <summary>Kreis-Hinweise sehen bestätigte Mitglieder des Kreises sowie Lehrkräfte und Admins.</summary>
+    public static bool CanSeeCircleNotice(UserRole role, bool confirmedMember) => confirmedMember || CourseAccess.CanAssignCircles(role);
+
+    /// <summary>Aktiv bis einschließlich kurz vor dem Ablaufzeitpunkt; ohne Ablaufdatum immer.</summary>
+    public static bool IsActive(DateTimeOffset? expiresAt, DateTimeOffset now) => expiresAt is not { } end || now < end;
+}

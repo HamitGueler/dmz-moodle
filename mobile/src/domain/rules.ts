@@ -49,3 +49,13 @@ const transitions: Record<CourseStatus, CourseStatus[]> = {
 };
 
 export const isAllowedTransition = (from: CourseStatus, to: CourseStatus) => transitions[from].includes(to);
+
+// ---------- Hinweise und Fristen (NoticeRules im Backend) ----------
+/** Kurs-Hinweise schreibt, wer den Kursinhalt ändern darf. */
+export const canPostNoticeToCourse = (role: UserRole, membership: CourseRole | null, status: CourseStatus) => canEditContent(role, membership, status);
+/** Kreis-Hinweise schreiben Lehrkräfte und Admins. */
+export const canPostNoticeToCircle = (role: UserRole) => canAssignCircles(role);
+/** Kreis-Hinweise sehen bestätigte Mitglieder, Lehrkräfte und Admins. */
+export const canSeeCircleNotice = (role: UserRole, confirmedMember: boolean) => confirmedMember || canAssignCircles(role);
+/** Aktiv bis kurz vor dem Ablaufzeitpunkt; ohne Ablaufdatum immer. */
+export const isNoticeActive = (expiresAt: string | null, now: Date = new Date()) => !expiresAt || now.getTime() < new Date(expiresAt).getTime();

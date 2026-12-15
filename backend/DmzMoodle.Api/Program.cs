@@ -56,6 +56,7 @@ api.MapCircleEndpoints();
 api.MapMaterialEndpoints();
 api.MapBannerEndpoints();
 api.MapQuizEndpoints();
+api.MapNoticeEndpoints();
 api.MapUserSearchEndpoints();
 api.MapClientErrorEndpoints();
 

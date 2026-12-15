@@ -21,7 +21,7 @@ import {
   usernameError,
 } from '../../domain/validation';
 import { courseAccents } from '../../domain/format';
-import type { Answer, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
+import type { Answer, Notice, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
 import { sampleImage, sampleImageSize, samplePdf, samplePdfSize } from './sampleFiles';
 
 /**
@@ -44,7 +44,8 @@ type StoredSubmission = Omit<Submission, 'circleId' | 'circleName'>;
 type StoredSection = Omit<Section, 'materials' | 'quizzes'> & { materials: StoredMaterial[]; quizzes: StoredQuiz[] };
 type StoredCourse = Omit<CourseDetail, 'myRole' | 'teachers' | 'studentCount' | 'permissions' | 'sections' | 'circles'> & { sections: StoredSection[]; circleIds: string[] };
 type Membership = { courseId: string; userId: string; role: CourseRole; joinedAt: string };
-type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[] };
+type StoredNotice = { id: string; courseId: string | null; circleId: string | null; title: string; body: string; dueAt: string | null; expiresAt: string | null; createdById: string; createdAt: string; version: string };
+type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[]; notices: StoredNotice[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
 const STORAGE_KEY = 'dmz-moodle-vorschau-v6';
@@ -153,8 +154,19 @@ function seed(): State {
       { questionId: q4.id, optionIds: [], text: 'Damit die Bedeutung der Worte erhalten bleibt.', points: 2 },
     ],
   });
+  // Hinweise: einer für den Schwesternkreis (läuft nach einer Woche ab), ein Termin im Tajwid-Kurs.
+  const inDays = (d: number, hour = 10) => {
+    const x = new Date(Date.now() + d * 86_400_000);
+    x.setHours(hour, 0, 0, 0);
+    return x.toISOString();
+  };
+  const notices: StoredNotice[] = [
+    { id: uid(), courseId: null, circleId: sisters.id, title: 'Diese Woche fällt der Kreis aus', body: 'Wir treffen uns wieder am Samstag in einer Woche, in shā’ Allāh.', dueAt: null, expiresAt: inDays(7, 23), createdById: teacher.id, createdAt: t, version: version() },
+    { id: uid(), courseId: tajwid.id, circleId: null, title: 'Mushaf mitbringen', body: 'Für die Übung zu den Artikulationsstellen bitte den eigenen Mushaf mitbringen.', dueAt: inDays(4), expiresAt: inDays(5), createdById: teacher.id, createdAt: t, version: version() },
+  ];
   return {
     clientErrors: [],
+    notices,
     users: [admin, teacher, student, ...others],
     courses: [tajwid, sira, arabisch, usul, crown, ulum],
     members: memberships,
@@ -176,6 +188,7 @@ function db(): State {
   if (state) return state;
   const raw = storage()?.getItem(STORAGE_KEY);
   state = raw ? (JSON.parse(raw) as State) : seed();
+  state.notices ??= [];
   // Sofort speichern, damit IDs (und damit Anmeldungen) ein Neuladen überstehen.
   if (!raw) storage()?.setItem(STORAGE_KEY, JSON.stringify(state));
   return state;
@@ -401,6 +414,7 @@ route('DELETE', '/circles/:id', teacherOnly((_ctx, params, u) => {
   if (!c) return problem(404, 'Kreis nicht gefunden.');
   if (db().users.some((x) => x.circleId === c.id) || db().courses.some((x) => x.circleIds.includes(c.id))) return problem(400, 'Der Kreis hat noch Mitglieder oder Kurse. Bitte zuerst alle verschieben.');
   db().circles = db().circles.filter((x) => x !== c);
+  db().notices = db().notices.filter((n) => n.circleId !== c.id);
   save();
   return json(204);
 }));
@@ -510,6 +524,7 @@ route('DELETE', '/courses/:id', withCourse((ctx, c, u) => {
   if (!rules.canDelete(u.role, membership(c.id, u.id), c.status)) return problem(400, 'Veröffentlichte Kurse bitte zuerst archivieren. Löschen geht nur bei Entwürfen und archivierten Kursen.');
   if (!versionOk(ctx, c.version)) return problem(409, 'Der Eintrag wurde inzwischen geändert. Bitte neu laden.');
   db().courses = db().courses.filter((x) => x.id !== c.id);
+  db().notices = db().notices.filter((n) => n.courseId !== c.id);
   db().members = db().members.filter((m) => m.courseId !== c.id);
   save();
   return json(204);
@@ -902,6 +917,118 @@ route('PUT', '/courses/:id/quizzes/:id/submissions/:id/grades', withQuiz(({ body
   sub.gradedAt = now();
   save();
   return json(200, withCircle(sub));
+}));
+
+// ---------- Hinweise und Fristen ----------
+function noticeDto(n: StoredNotice, canEdit: boolean): Notice {
+  const creator = db().users.find((x) => x.id === n.createdById);
+  return {
+    id: n.id, title: n.title, body: n.body, dueAt: n.dueAt, expiresAt: n.expiresAt,
+    courseId: n.courseId, courseTitle: n.courseId ? (db().courses.find((c) => c.id === n.courseId)?.title ?? null) : null,
+    circleId: n.circleId, circleName: n.circleId ? (db().circles.find((c) => c.id === n.circleId)?.name ?? null) : null,
+    createdBy: creator?.displayName ?? 'Unbekannt', createdAt: n.createdAt, version: n.version, canEdit, expired: !rules.isNoticeActive(n.expiresAt),
+  };
+}
+const byDue = (a: StoredNotice, b: StoredNotice) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || b.createdAt.localeCompare(a.createdAt);
+function readNotice(body: Record<string, unknown>): { error: Response } | { title: string; body: string; dueAt: string | null; expiresAt: string | null } {
+  const title = String(body.title ?? '').trim();
+  const text = String(body.body ?? '').trim();
+  const dueAt = (body.dueAt as string | null) ?? null;
+  const expiresAt = (body.expiresAt as string | null) ?? null;
+  if (title.length < 3) return { error: problem(400, 'Der Titel braucht mindestens 3 Zeichen.') };
+  if (title.length > 120) return { error: problem(400, 'Der Titel darf höchstens 120 Zeichen haben.') };
+  if (text.length > 2000) return { error: problem(400, 'Der Text darf höchstens 2000 Zeichen haben.') };
+  if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) return { error: problem(400, 'Das Ablaufdatum muss in der Zukunft liegen.') };
+  if (expiresAt && dueAt && new Date(expiresAt).getTime() < new Date(dueAt).getTime()) return { error: problem(400, 'Das Ablaufdatum darf nicht vor dem Termin liegen.') };
+  return { title, body: text, dueAt, expiresAt };
+}
+function createNotice(body: Record<string, unknown>, u: StoredUser, target: { courseId: string | null; circleId: string | null }) {
+  const input = readNotice(body);
+  if ('error' in input) return input.error;
+  const n: StoredNotice = { id: uid(), ...target, ...input, createdById: u.id, createdAt: now(), version: version() };
+  db().notices.push(n);
+  save();
+  return json(201, noticeDto(n, true));
+}
+/** Wie LoadForEditAsync im Backend: Fremde erfahren nichts (404). */
+function noticeForEdit(id: string, u: StoredUser): { error: Response } | { n: StoredNotice } {
+  const n = db().notices.find((x) => x.id === id);
+  if (!n) return { error: problem(404, 'Hinweis nicht gefunden.') };
+  if (n.courseId) {
+    const c = db().courses.find((x) => x.id === n.courseId);
+    if (!c || !canSee(c, u)) return { error: problem(404, 'Hinweis nicht gefunden.') };
+    if (!rules.canPostNoticeToCourse(u.role, membership(c.id, u.id), c.status)) return { error: problem(403, 'Hinweise ändert die Kursleitung.') };
+    return { n };
+  }
+  if (!rules.canPostNoticeToCircle(u.role)) return { error: problem(404, 'Hinweis nicht gefunden.') };
+  return { n };
+}
+
+route('GET', '/agenda', signedIn((_ctx, _p, u) => {
+  const t = new Date();
+  const mine = db().courses.filter((c) => canSee(c, u) && (membership(c.id, u.id) !== null || reachesUser(c, u)));
+  const ids = new Set(mine.map((c) => c.id));
+  const circleId = u.circleStatus === 'Confirmed' ? u.circleId : null;
+  const notices = db().notices
+    .filter((n) => ((n.courseId && ids.has(n.courseId)) || (circleId && n.circleId === circleId)) && rules.isNoticeActive(n.expiresAt, t))
+    .sort(byDue)
+    .slice(0, 30)
+    .map((n) => {
+      const c = n.courseId ? mine.find((x) => x.id === n.courseId) : undefined;
+      return noticeDto(n, c ? rules.canPostNoticeToCourse(u.role, membership(c.id, u.id), c.status) : rules.canPostNoticeToCircle(u.role));
+    });
+  const deadlines = mine
+    .filter((c) => c.status === 'Published')
+    .flatMap((c) => {
+      const manage = rules.canManage(u.role, membership(c.id, u.id));
+      return c.sections.flatMap((s) =>
+        s.quizzes
+          .filter((q) => q.dueAt && new Date(q.dueAt).getTime() > t.getTime() && rules.canSeeQuiz(manage, s.visible, q.visible))
+          .map((q) => ({ q, c, manage, submitted: q.submissions.some((x) => x.userId === u.id) })),
+      );
+    })
+    .filter((x) => x.manage || !x.submitted)
+    .sort((a, b) => a.q.dueAt!.localeCompare(b.q.dueAt!))
+    .slice(0, 30)
+    .map(({ q, c, manage, submitted }) => ({ quizId: q.id, quizTitle: q.title, courseId: c.id, courseTitle: c.title, dueAt: q.dueAt!, required: q.required, submitted, manage }));
+  return json(200, { notices, deadlines });
+}));
+route('GET', '/courses/:id/notices', withCourse((_ctx, c, u) => {
+  const canPost = rules.canPostNoticeToCourse(u.role, membership(c.id, u.id), c.status);
+  return json(200, db().notices.filter((n) => n.courseId === c.id && (canPost || rules.isNoticeActive(n.expiresAt))).sort(byDue).map((n) => noticeDto(n, canPost)));
+}));
+route('POST', '/courses/:id/notices', withCourse(({ body }, c, u) => {
+  if (!rules.canPostNoticeToCourse(u.role, membership(c.id, u.id), c.status)) return problem(403, 'Hinweise schreibt die Kursleitung.');
+  return createNotice(body, u, { courseId: c.id, circleId: null });
+}));
+route('GET', '/circles/:id/notices', signedIn((_ctx, params, u) => {
+  const circle = db().circles.find((x) => x.id === params[0]);
+  const member = u.circleId === params[0] && u.circleStatus === 'Confirmed';
+  if (!circle || !rules.canSeeCircleNotice(u.role, member)) return problem(404, 'Kreis nicht gefunden.');
+  const canPost = rules.canPostNoticeToCircle(u.role);
+  return json(200, db().notices.filter((n) => n.circleId === circle.id && (canPost || rules.isNoticeActive(n.expiresAt))).sort(byDue).map((n) => noticeDto(n, canPost)));
+}));
+route('POST', '/circles/:id/notices', signedIn(({ body }, params, u) => {
+  if (!rules.canPostNoticeToCircle(u.role)) return problem(403, 'Kreis-Hinweise schreiben Lehrkräfte.');
+  if (!db().circles.some((x) => x.id === params[0])) return problem(404, 'Kreis nicht gefunden.');
+  return createNotice(body, u, { courseId: null, circleId: params[0]! });
+}));
+route('PUT', '/notices/:id', signedIn((ctx, params, u) => {
+  const found = noticeForEdit(params[0]!, u);
+  if ('error' in found) return found.error;
+  if (!versionOk(ctx, found.n.version)) return conflict();
+  const input = readNotice(ctx.body);
+  if ('error' in input) return input.error;
+  Object.assign(found.n, input, { version: version() });
+  save();
+  return json(200, noticeDto(found.n, true));
+}));
+route('DELETE', '/notices/:id', signedIn((_ctx, params, u) => {
+  const found = noticeForEdit(params[0]!, u);
+  if ('error' in found) return found.error;
+  db().notices = db().notices.filter((x) => x !== found.n);
+  save();
+  return json(204);
 }));
 
 // ---------- Teilnehmer-Vorschläge ----------

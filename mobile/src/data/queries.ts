@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../auth/session';
-import type { AnswerInput, CopyCourseInput, CourseDetail, CourseInput, CourseRole, CourseStatus, MaterialInput, QuizDetail, QuizInput, SectionInput, UploadFile, UserRole } from './types';
+import type { NoticeInput, AnswerInput, CopyCourseInput, CourseDetail, CourseInput, CourseRole, CourseStatus, MaterialInput, QuizDetail, QuizInput, SectionInput, UploadFile, UserRole } from './types';
 
 /**
  * Datenzugriff mit TanStack Query (README, Abschnitt 6): Zwischenspeicher je Ansicht,
@@ -18,6 +18,8 @@ export const keys = {
   circleMembers: (id: string) => ['circles', 'members', id] as const,
   quiz: (courseId: string, quizId: string) => ['quiz', courseId, quizId] as const,
   submissions: (courseId: string, quizId: string) => ['quiz', courseId, quizId, 'submissions'] as const,
+  agenda: ['agenda'] as const,
+  notices: (target: NoticeTarget) => ['notices', 'courseId' in target ? target.courseId : target.circleId] as const,
 };
 
 export function useCourses(params: { search?: string; status?: CourseStatus; scope?: 'mine' | 'all' } = {}) {
@@ -236,4 +238,29 @@ export function useClearClientErrors() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({ mutationFn: () => api.clearClientErrors(), onSettled: () => qc.invalidateQueries({ queryKey: ['client-errors'] }) });
+}
+
+// ---------- Hinweise und Fristen ----------
+export type NoticeTarget = { courseId: string } | { circleId: string };
+
+export function useAgenda() {
+  const api = useApi();
+  return useQuery({ queryKey: keys.agenda, queryFn: () => api.agenda() });
+}
+
+export function useNotices(target: NoticeTarget) {
+  const api = useApi();
+  return useQuery({ queryKey: keys.notices(target), queryFn: () => api.notices(target) });
+}
+
+/** Hinweise anlegen, ändern, löschen; lädt danach Liste und Übersicht neu. */
+export function useNoticeActions(target: NoticeTarget) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: keys.notices(target) }), qc.invalidateQueries({ queryKey: keys.agenda })]);
+  return {
+    create: useMutation({ mutationFn: (input: NoticeInput) => api.createNotice(target, input), onSettled: refresh }),
+    update: useMutation({ mutationFn: (v: { id: string; input: NoticeInput; version: string }) => api.updateNotice(v.id, v.input, v.version), onSettled: refresh }),
+    remove: useMutation({ mutationFn: (id: string) => api.deleteNotice(id), onSettled: refresh }),
+  };
 }

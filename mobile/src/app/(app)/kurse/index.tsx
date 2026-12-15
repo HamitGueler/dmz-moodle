@@ -26,6 +26,7 @@ import { canCreateCourse } from '../../../domain/rules';
 import { type CourseGroup, courseGroupLabel, groupCourses } from '../../../domain/courseGroups';
 import { brand } from '../../../theme';
 import { useColumns } from '../../../theme/useColumns';
+import { AgendaPanel } from '../../../components/notices/AgendaPanel';
 import { useIsWide } from '../../../theme/useLayout';
 
 type Filter = 'all' | CourseStatus;
@@ -106,6 +107,7 @@ export default function CoursesScreen() {
         </Banner>
       )}
       {latest && !filtered && <ContinueCard course={latest} teacher={teacher && latest.myRole === 'Teacher'} />}
+      {!filtered && <AgendaPanel />}
 
       <Segmented options={views} value={view} onChange={(v) => router.setParams({ ansicht: v })} />
       <SearchField value={search} onChangeText={setSearch} placeholder="Kurse durchsuchen" accessibilityLabel="Kurse durchsuchen" />

@@ -173,3 +173,25 @@ export type MaterialInput = { kind?: MaterialKind; title: string; body?: string;
 export type UploadFile = { name: string; size: number; mimeType?: string; uri?: string; file?: Blob };
 export type FileLink = { url: string; expiresAt: string };
 export type SectionInput = { title?: string; summary?: string; visible?: boolean };
+
+// ---------- Hinweise und Fristen ----------
+/** Hinweis oder Termin eines Kurses oder Kreises; verschwindet nach expiresAt (README, Abschnitt 5). */
+export type Notice = {
+  id: string;
+  title: string;
+  body: string;
+  dueAt: string | null;
+  expiresAt: string | null;
+  courseId: string | null;
+  courseTitle: string | null;
+  circleId: string | null;
+  circleName: string | null;
+  createdBy: string;
+  createdAt: string;
+  version: string;
+  canEdit: boolean;
+  expired: boolean;
+};
+export type NoticeInput = { title: string; body: string; dueAt: string | null; expiresAt: string | null };
+export type Deadline = { quizId: string; quizTitle: string; courseId: string; courseTitle: string; dueAt: string; required: boolean; submitted: boolean; manage: boolean };
+export type Agenda = { notices: Notice[]; deadlines: Deadline[] };

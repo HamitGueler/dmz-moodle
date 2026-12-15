@@ -55,7 +55,8 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Fehlerprotokoll für Admins (wie DMZ Finanzen) | ✅ |
 | Abschlussprüfungen: Zeitlimit, Versuche, Fragenpool, Zufallsreihenfolge | ○ |
 | Bewertung automatisch und manuell, Notenbuch, Fortschritt | ○ |
-| Mitteilungen im Kurs und Push-Benachrichtigungen | ○ |
+| Hinweise und Fristen: Lehrkraft schreibt Hinweise im Kurs oder Kreis, optional mit Termin/Frist und Ablaufdatum („verschwindet nach …“); Übersicht zeigt aktive Hinweise und anstehende Quizfristen | ✅ |
+| Push-Benachrichtigungen | ○ |
 
 ### Danach
 
@@ -113,7 +114,7 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
 - **Sortieren:** Abschnitte, Material und Quizfragen per Griff (⋮⋮) ziehen. Ohne Maus: Griff
   fokussieren und Pfeil hoch/runter; Screenreader bieten „nach oben/nach unten“ als Aktion an.
   Keine Pfeil-Schaltflächen mehr.
-- **Material:** kompakte Zeilen; Dateien mit Typ-Kennung (z. B. „PDF“) und „Öffnen“ statt großer
+- **Material:** kompakte Zeilen; Dateien mit Typ-Kennung (z. B. „PDF“), Vorschau und Download statt großer
   Einbettung; lange Texte gekürzt mit „Weiterlesen“.
 - **Datei-Vorschau (HG, 15.12.2026):** Klick auf ein Bild oder PDF öffnet eine dunkle Vollbild-Vorschau mit
   Titel, Dateiname und „Herunterladen“. Bilder passen sich ins Fenster ein. PDFs werden seitenweise gezeigt
@@ -225,6 +226,16 @@ im verbundenen Modus entscheidet nur das Backend):
 - **Fehlerprotokoll:** jedes angemeldete Konto meldet technische Fehler (1–20 je Anfrage, Rate-Limit
   je Konto); der Server bereinigt Tokens und Dateipfade, Konto und Rolle kommen aus dem Token. Lesen
   und Leeren nur Admins. Aufbewahrung 30 Tage bzw. höchstens 2000 Einträge.
+- **Hinweise und Fristen (HG, 15.12.2026):** ein Konzept für Ankündigungen und Termine. Ein Hinweis
+  gehört genau einem Kurs **oder** einem Kreis (Datenbank-Check `CK_Notices_Target`), hat Titel
+  (3–120), Text (≤ 2000), optional einen Termin (`dueAt`) und ein Ablaufdatum (`expiresAt`, in der
+  Zukunft und nicht vor dem Termin). Schreiben im Kurs darf, wer Inhalte bearbeiten darf; im Kreis,
+  wer Kreismitglieder verwalten darf (Lehrkraft, Admin). Lesen: Teilnehmende des Kurses bzw.
+  bestätigte Mitglieder des Kreises. Abgelaufene Hinweise sehen nur Schreibberechtigte (markiert
+  „Abgelaufen“). Die Übersicht (`GET /agenda`) zeigt aktive Hinweise aus eigenen Kursen und dem
+  eigenen Kreis, nach Termin sortiert, und anstehende Fristen sichtbarer Quizze, die man noch nicht
+  abgegeben hat (Kursleitung sieht die Fristen ihrer Kurse). Regeln: `NoticeRules` in
+  `CourseAccess.cs`, gespiegelt in `rules.ts`.
 - **Grenzen:** Benutzername 3–32, Passwort 10–128, Anzeigename ≤ 80, Kurstitel 3–120,
   Beschreibung ≤ 4000, Abschnittstitel ≤ 120, Zusammenfassung ≤ 2000 Zeichen.
 - **Gleichzeitige Änderungen:** jede änderbare Entität hat eine Version; Änderungen senden sie als
@@ -283,6 +294,7 @@ Health: `/health/live`, `/health/ready` (mit Datenbank).
 | Material | `POST /courses/{id}/sections/{sectionId}/materials`, `POST …/materials/files` (multipart), `PUT …/materials/order`, `PUT/DELETE …/materials/{materialId}`, `GET …/materials/{materialId}/link`, `GET /files/{materialId}?exp&sig` |
 | Kursbanner | `PUT /courses/{id}/banner`, `POST/DELETE /courses/{id}/banner/image`, `GET /banners/{courseId}?exp&sig` |
 | Quizze | `POST /courses/{id}/sections/{sectionId}/quizzes`, `GET/PUT/DELETE /courses/{id}/quizzes/{quizId}`, `POST/GET /courses/{id}/quizzes/{quizId}/submissions`, `PUT …/submissions/{submissionId}/grades` |
+| Hinweise und Fristen | `GET /agenda`, `GET/POST /courses/{id}/notices`, `GET/POST /circles/{id}/notices`, `PUT/DELETE /notices/{id}` (`PUT` mit `If-Match`) |
 | Teilnehmer-Vorschläge | `GET /users/search?q=` (Lehrkraft, Admin; mit `circleId`, `circleName`, `circleStatus`) |
 | Fehlerprotokoll | `POST /client-errors` (angemeldet), `GET/DELETE /client-errors` (Admin) |
 
@@ -361,7 +373,9 @@ dotnet tool restore && dotnet ef migrations add <Name> --project DmzMoodle.Api  
 ```
 
 Testkonten in Development: `admin`, `lehrer`, `schueler`, Passwort `dmz-moodle-demo`,
-Gemeinschaftscode `1234`. Nur lokal, keine echten Daten.
+Gemeinschaftscode `1234`. Nur lokal, keine echten Daten. Lokal legt SQLite die Tabellen nur beim
+ersten Start an (`EnsureCreated`, Migrationen gelten für SQL Server): nach einer Modelländerung
+`backend/DmzMoodle.Api/dmz-moodle-dev.db*` löschen und neu starten.
 
 ### App
 
@@ -435,6 +449,7 @@ Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-mo
 | Layout-Wächter: alle Hauptansichten je Rolle bei 1280 px, 1000 px und Handy; nichts ragt aus dem Fenster, kein Text abgeschnitten | Playwright | `mobile/e2e/layout.spec.ts` |
 | Material: PDF hochladen, in der Vorschau blättern, herunterladen | Playwright | `mobile/e2e/material.spec.ts` |
 | Navigation: Kursadresse mit Name und ID (Direktaufruf, Neuladen, reine ID), Zurück-Pfeil, Seitenleiste auf/zu, Reiter, Kacheln/Liste | Playwright | `mobile/e2e/navigation.spec.ts` |
+| Hinweise: Lehrkraft schreibt Hinweis mit Termin, Schüler·in sieht ihn in der Übersicht | Playwright | `mobile/e2e/notices.spec.ts` |
 | Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
 | API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |
 

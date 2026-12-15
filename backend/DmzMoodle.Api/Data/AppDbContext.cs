@@ -23,6 +23,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ClientError> ClientErrors => Set<ClientError>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<Notice> Notices => Set<Notice>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -137,6 +138,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasIndex(a => a.QuestionId);
             // Kein zweiter Kaskadenpfad (SQL Server): Fragen und Abgaben hängen beide am Quiz.
             e.HasOne<QuizQuestion>().WithMany().HasForeignKey(a => a.QuestionId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<Notice>(e =>
+        {
+            e.Property(n => n.Title).HasMaxLength(120);
+            e.Property(n => n.Body).HasMaxLength(2000);
+            e.Property(n => n.Version).IsConcurrencyToken();
+            e.HasOne<Course>().WithMany().HasForeignKey(n => n.CourseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Circle>().WithMany().HasForeignKey(n => n.CircleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(n => n.CreatedById).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(n => n.CourseId);
+            e.HasIndex(n => n.CircleId);
+            e.HasIndex(n => n.CreatedById);
+            e.ToTable(t => t.HasCheckConstraint("CK_Notices_Target", "(\"CourseId\" IS NOT NULL AND \"CircleId\" IS NULL) OR (\"CourseId\" IS NULL AND \"CircleId\" IS NOT NULL)"));
         });
 
         modelBuilder.Entity<ClientError>(e =>

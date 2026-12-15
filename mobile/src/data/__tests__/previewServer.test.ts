@@ -276,5 +276,22 @@ describe('Vorschau-Server', () => {
     await admin.clearClientErrors();
     expect(await admin.clientErrors()).toHaveLength(0);
   });
+
+  it('Hinweise: Kreis-Hinweis nur für den Kreis, Kurs-Hinweise schreibt nur die Kursleitung, Quizfristen in der Übersicht', async () => {
+    const student = await as('schueler');
+    const agenda = await student.agenda();
+    expect(agenda.notices.map((n) => n.title)).toEqual(expect.arrayContaining(['Diese Woche fällt der Kreis aus', 'Mushaf mitbringen']));
+    expect(agenda.deadlines.map((d) => d.quizTitle)).toContain('Wiederholung: Makharidsch');
+    const tajwid = (await student.courses({ pageSize: 100 })).items.find((c) => c.title === 'Tajwid für Anfänger')!;
+    await expect(student.createNotice({ courseId: tajwid.id }, { title: 'Von mir', body: '', dueAt: null, expiresAt: null })).rejects.toMatchObject({ status: 403 });
+
+    const teacher = await as('lehrer');
+    await expect(teacher.createNotice({ courseId: tajwid.id }, { title: 'Alt', body: '', dueAt: null, expiresAt: new Date(Date.now() - 60_000).toISOString() })).rejects.toMatchObject({ status: 400 });
+    const created = await teacher.createNotice({ courseId: tajwid.id }, { title: 'Neuer Raum', body: 'Ab jetzt Raum 2', dueAt: null, expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    expect((await student.notices({ courseId: tajwid.id })).map((n) => n.id)).toContain(created.id);
+    await expect(teacher.updateNotice(created.id, { title: 'Neuer Raum 3', body: '', dueAt: null, expiresAt: null }, '"veraltet"')).rejects.toMatchObject({ status: 409 });
+    await teacher.deleteNotice(created.id);
+    expect((await student.notices({ courseId: tajwid.id })).map((n) => n.id)).not.toContain(created.id);
+  });
 });
 

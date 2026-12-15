@@ -1,0 +1,52 @@
+# Abhängigkeiten aktuell halten (README, Abschnitt 12). Dependabot statt CodeQL, weil das Repository privat ist.
+# Updates kommen gebündelt einmal pro Woche als Pull Request; CI (Validate) muss grün sein, bevor gemergt wird.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "App"
+    groups:
+      app-klein:
+        update-types: [minor, patch]
+    ignore:
+      # Expo-SDK, React und React Native nur gemeinsam per "npx expo install --fix" bzw. SDK-Upgrade anheben;
+      # einzelne Sprünge passen nicht zur SDK-Version und brechen den Build.
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native/*"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: nuget
+    directories: ["/backend/DmzMoodle.Domain", "/backend/DmzMoodle.Api", "/backend/DmzMoodle.Tests"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "Backend"
+    groups:
+      backend-klein:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "CI"
+    groups:
+      actions:
+        patterns: ["*"]

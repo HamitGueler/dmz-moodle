@@ -1,0 +1,27 @@
+# .NET
+backend/**/bin/
+backend/**/obj/
+backend/**/*.db
+backend/**/App_Data/
+backend/**/*.db-shm
+backend/**/*.db-wal
+backend/TestResults/
+backend/coverage/
+
+# App
+mobile/node_modules/
+mobile/.expo/
+mobile/dist*/
+mobile/android/
+mobile/ios/
+mobile/coverage/
+mobile/test-results/
+mobile/e2e-report/
+mobile/*.tsbuildinfo
+
+# System
+.DS_Store
+*.log
+.env
+.env.*
+mobile/public/pdfjs/

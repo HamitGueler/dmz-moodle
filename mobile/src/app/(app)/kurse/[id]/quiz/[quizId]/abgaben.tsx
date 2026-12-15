@@ -144,11 +144,11 @@ function SubmissionCard({ quiz, submission: s, courseId }: { quiz: QuizDetail; s
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${s.displayName}, ${scoreLabel(s.score, s.maxScore)}, ${s.status === 'Graded' ? 'bewertet' : 'zu bewerten'}`}
+        accessibilityLabel={`${s.displayName}, Versuch ${s.attempt}, ${scoreLabel(s.score, s.maxScore)}, ${s.status === 'Graded' ? 'bewertet' : 'zu bewerten'}`}
         className="min-h-14 px-4 py-3 flex-row items-center gap-3 data-[hover=true]:bg-background-50"
       >
         <VStack className="flex-1 gap-1">
-          <Text bold className="text-typography-900">{s.displayName}</Text>
+          <Text bold className="text-typography-900">{quiz.maxAttempts > 1 ? `${s.displayName} · Versuch ${s.attempt}` : s.displayName}</Text>
           <Text size="sm" className="text-typography-500">Abgegeben am {formatDateTime(s.submittedAt)}</Text>
         </VStack>
         <VStack className="items-end gap-1">

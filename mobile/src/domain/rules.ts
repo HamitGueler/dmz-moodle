@@ -40,6 +40,29 @@ export const isOverdue = (dueAt: string | null, now: Date = new Date()) => !!due
 export const canSubmitQuiz = (canManageCourse: boolean, status: CourseStatus, quizVisible: boolean, dueAt: string | null, alreadySubmitted: boolean, now: Date = new Date()) =>
   !canManageCourse && !alreadySubmitted && quizVisible && status === 'Published' && !isOverdue(dueAt, now);
 
+/** Zusatzzeit (ms) für Übertragung und Uhrabweichung beim Zeitlimit; spiegelt QuizRules.TimeGrace. */
+export const timeGraceMs = 30_000;
+
+/** Abgabe nach Ablauf des Zeitlimits (plus Zusatzzeit)? Ohne Limit nie. */
+export const isTimeUp = (timeLimitMinutes: number | null, startedAt: string, now: Date = new Date()) =>
+  timeLimitMinutes !== null && now.getTime() > new Date(startedAt).getTime() + timeLimitMinutes * 60_000 + timeGraceMs;
+
+/** Ergebnis erst nach der Frist: bis dahin weder Punkte noch Lösungen. */
+export const isResultHidden = (resultAfterDue: boolean, dueAt: string | null, now: Date = new Date()) =>
+  resultAfterDue && dueAt !== null && now.getTime() <= new Date(dueAt).getTime();
+
+/** Lösungen erst, wenn keine Wiederholung mehr möglich ist. */
+export const areSolutionsVisible = (canManage: boolean, hasSubmission: boolean, resultHidden: boolean, attemptsLeft: boolean) =>
+  canManage || (hasSubmission && !resultHidden && !attemptsLeft);
+
+/** Bestanden: Punkte erreichen die Grenze in Prozent; ohne Grenze null. */
+export const passed = (passPercent: number | null, score: number, maxScore: number): boolean | null =>
+  passPercent === null ? null : maxScore > 0 && score * 100 >= passPercent * maxScore;
+
+/** Verbleibende Sekunden des Versuchs (ohne Zusatzzeit), mindestens 0. */
+export const secondsLeft = (timeLimitMinutes: number, startedAt: string, now: Date = new Date()) =>
+  Math.max(0, Math.ceil((new Date(startedAt).getTime() + timeLimitMinutes * 60_000 - now.getTime()) / 1000));
+
 export const canSelfEnroll = (status: CourseStatus) => status === 'Published';
 
 const transitions: Record<CourseStatus, CourseStatus[]> = {

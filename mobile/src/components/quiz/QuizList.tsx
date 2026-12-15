@@ -15,6 +15,8 @@ import { dueLabel, plural, scoreLabel } from '../../domain/format';
 /** Stand eines Quiz aus Sicht der teilnehmenden Person (für Tag und Screenreader). */
 export function quizState(q: QuizSummary, now: Date = new Date()): { label: string; tone: TagTone } {
   const s = q.mySubmission;
+  if (s?.resultHidden) return { label: 'Abgegeben, Ergebnis nach der Frist', tone: 'success' };
+  if (s?.status === 'Graded' && s.passed != null) return { label: `${s.passed ? 'Bestanden' : 'Nicht bestanden'}: ${scoreLabel(s.score, s.maxScore)}`, tone: s.passed ? 'success' : 'warning' };
   if (s?.status === 'Graded') return { label: `Bewertet: ${scoreLabel(s.score, s.maxScore)}`, tone: 'success' };
   if (s) return { label: 'Abgegeben, wird bewertet', tone: 'success' };
   if (isOverdue(q.dueAt, now)) return { label: 'Frist abgelaufen', tone: 'danger' };

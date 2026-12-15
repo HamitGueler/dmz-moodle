@@ -13,7 +13,7 @@ import { VStack } from '../ui/vstack';
 import { errorMessage } from '../../data/api';
 import type { QuestionKind, QuizDetail, QuizInput } from '../../data/types';
 import { questionKindLabel, splitDateTime } from '../../domain/format';
-import { limits, parseDue, questionError, quizTitleError } from '../../domain/validation';
+import { limits, parseDue, questionError, quizOptionLimits, quizOptionsError, quizTitleError } from '../../domain/validation';
 
 import { isFileKind, isManualKind } from '../../domain/scoring';
 import { QuestionImagePicker } from './QuestionImagePicker';
@@ -74,8 +74,15 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
   const [hasDue, setHasDue] = useState(!!due);
   const [dueDate, setDueDate] = useState(due?.date ?? '');
   const [dueTime, setDueTime] = useState(due?.time ?? '18:00');
+  const [hasLimit, setHasLimit] = useState(initial?.timeLimitMinutes != null);
+  const [limit, setLimit] = useState(String(initial?.timeLimitMinutes ?? 30));
+  const [shuffle, setShuffle] = useState(initial?.shuffleQuestions ?? false);
+  const [attempts, setAttempts] = useState(initial?.maxAttempts ?? 1);
+  const [hasPass, setHasPass] = useState(initial?.passPercent != null);
+  const [pass, setPass] = useState(String(initial?.passPercent ?? 50));
+  const [afterDue, setAfterDue] = useState(initial?.resultAfterDue ?? false);
   const [questions, setQuestions] = useState<QuestionDraft[]>(() => (initial ? fromQuiz(initial) : [newQuestion()]));
-  const [errors, setErrors] = useState<{ title?: string; due?: string; questions?: string; form?: string }>({});
+  const [errors, setErrors] = useState<{ title?: string; due?: string; options?: string; questions?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
 
   const update = (k: string, change: Partial<QuestionDraft>) => setQuestions((qs) => qs.map((q) => (q.key === k ? { ...q, ...change } : q)));
@@ -90,7 +97,15 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
       if ('error' in parsed) next.due = parsed.error;
       else dueAt = parsed.iso;
     }
-    const input: QuizInput = { title: title.trim(), description: description.trim(), required, visible, dueAt, questions: null };
+    const options = {
+      timeLimitMinutes: hasLimit ? Number(limit) : null,
+      shuffleQuestions: shuffle,
+      maxAttempts: attempts,
+      passPercent: hasPass ? Number(pass) : null,
+      resultAfterDue: afterDue && hasDue,
+    };
+    next.options = Number.isFinite(options.timeLimitMinutes ?? 0) && Number.isFinite(options.passPercent ?? 0) ? quizOptionsError({ ...options, dueAt }) : 'Zeitlimit und Bestehensgrenze müssen Zahlen sein.';
+    const input: QuizInput = { title: title.trim(), description: description.trim(), required, visible, dueAt, questions: null, ...options };
     if (!locked) {
       if (questions.length === 0) next.questions = 'Bitte mindestens eine Frage anlegen.';
       input.questions = questions.map((q) => ({
@@ -104,7 +119,7 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
       next.questions ??= input.questions.map((q, i) => questionError(i + 1, q.kind, q.prompt, Number.isFinite(q.points) ? q.points : -1, q.options ?? [])).find(Boolean);
     }
     setErrors(next);
-    if (next.title || next.due || next.questions) return;
+    if (next.title || next.due || next.options || next.questions) return;
     setBusy(true);
     try {
       await onSubmit(input);
@@ -133,6 +148,35 @@ export function QuizEditor({ initial, submitLabel, onSubmit, onCancel }: { initi
           </HStack>
         )}
         {!!errors.due && <Text size="sm" className="text-error-600">{errors.due}</Text>}
+      </Panel>
+
+      <Panel className="p-4 gap-4">
+        <VStack className="gap-1">
+          <Text bold className="text-typography-900">Abschlusstest-Optionen</Text>
+          <Text size="sm" className="text-typography-500">Optional: Zeitlimit, Versuche, Bestehensgrenze. Ohne Auswahl ist das Quiz ein einfaches Quiz mit einem Versuch.</Text>
+        </VStack>
+        <ToggleRow label="Mit Zeitlimit" hint="Die Zeit läuft ab „Test starten“; danach wird automatisch abgegeben." value={hasLimit} onChange={setHasLimit} />
+        {hasLimit && (
+          <VStack className="w-44">
+            <TextField label="Minuten" value={limit} onChangeText={setLimit} keyboardType="number-pad" maxLength={3} placeholder={`1–${quizOptionLimits.timeLimitMax}`} />
+          </VStack>
+        )}
+        <ToggleRow label="Fragen mischen" hint="Jede Person sieht die Fragen in anderer Reihenfolge." value={shuffle} onChange={setShuffle} />
+        <SelectField
+          label="Versuche"
+          value={attempts}
+          onChange={setAttempts}
+          options={Array.from({ length: quizOptionLimits.attemptsMax }, (_, i) => ({ value: i + 1, label: i === 0 ? 'Ein Versuch' : `${i + 1} Versuche (bester zählt)` }))}
+        />
+        {attempts > 1 && <Text size="sm" className="text-typography-500">Lösungen sehen Teilnehmende erst nach dem letzten Versuch.</Text>}
+        <ToggleRow label="Mit Bestehensgrenze" hint="Zeigt „Bestanden“ oder „Nicht bestanden“." value={hasPass} onChange={setHasPass} />
+        {hasPass && (
+          <VStack className="w-44">
+            <TextField label="Prozent der Punkte" value={pass} onChangeText={setPass} keyboardType="number-pad" maxLength={3} placeholder="1–100" />
+          </VStack>
+        )}
+        <ToggleRow label="Ergebnis erst nach der Frist" hint={hasDue ? 'Punkte und Lösungen erscheinen erst, wenn die Frist abgelaufen ist.' : 'Braucht eine Frist (oben einschalten).'} value={afterDue && hasDue} onChange={setAfterDue} />
+        {!!errors.options && <Text size="sm" className="text-error-600">{errors.options}</Text>}
       </Panel>
 
       {locked ? (

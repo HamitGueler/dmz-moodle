@@ -74,3 +74,37 @@ describe('Kursregeln', () => {
     expect(rules.canAssignCircles('Student')).toBe(false);
   });
 });
+
+/** Spiegelt QuizOptionRulesTests im Backend. */
+describe('Abschlusstest-Regeln', () => {
+  const now = new Date('2026-12-15T10:00:00Z');
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+
+  it('Zeitlimit gilt mit Zusatzzeit', () => {
+    expect(rules.isTimeUp(null, ago(500), now)).toBe(false);
+    expect(rules.isTimeUp(30, ago(30), new Date(now.getTime() + 29_000))).toBe(false);
+    expect(rules.isTimeUp(30, ago(31), now)).toBe(true);
+    expect(rules.secondsLeft(30, ago(29), now)).toBe(60);
+    expect(rules.secondsLeft(30, ago(40), now)).toBe(0);
+  });
+
+  it.each([
+    [50, 5, 10, true],
+    [50, 4, 10, false],
+    [100, 10, 10, true],
+  ])('Bestehensgrenze %i %%: %i von %i', (percent, score, max, expected) => {
+    expect(rules.passed(percent, score, max)).toBe(expected);
+  });
+
+  it('ohne Grenze kein Urteil; Ergebnis und Lösungen erst nach Frist und letztem Versuch', () => {
+    expect(rules.passed(null, 5, 10)).toBeNull();
+    const later = new Date(now.getTime() + 3_600_000).toISOString();
+    expect(rules.isResultHidden(true, later, now)).toBe(true);
+    expect(rules.isResultHidden(true, ago(60), now)).toBe(false);
+    expect(rules.isResultHidden(false, later, now)).toBe(false);
+    expect(rules.areSolutionsVisible(true, false, false, true)).toBe(true);
+    expect(rules.areSolutionsVisible(false, true, false, true)).toBe(false);
+    expect(rules.areSolutionsVisible(false, true, true, false)).toBe(false);
+    expect(rules.areSolutionsVisible(false, true, false, false)).toBe(true);
+  });
+});

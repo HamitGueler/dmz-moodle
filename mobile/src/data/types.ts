@@ -70,7 +70,8 @@ export type Banner = { color: string | null; imageUrl: string | null };
 // ---------- Quizze ----------
 export type QuestionKind = 'SingleChoice' | 'MultipleChoice' | 'TrueFalse' | 'Text' | 'Cloze' | 'Matching' | 'Ordering' | 'ShortAnswer' | 'FileUpload' | 'Audio';
 export type SubmissionStatus = 'AwaitingReview' | 'Graded';
-export type SubmissionSummary = { status: SubmissionStatus; score: number; maxScore: number; submittedAt: string };
+/** passed: nur mit Bestehensgrenze und bewertet; resultHidden: Ergebnis erst nach der Frist. */
+export type SubmissionSummary = { status: SubmissionStatus; score: number; maxScore: number; submittedAt: string; passed?: boolean | null; resultHidden?: boolean };
 export type QuizSummary = {
   id: string;
   title: string;
@@ -117,6 +118,8 @@ export type Submission = {
   /** Aktuell bestätigter Kreis der Person, zum Gruppieren der Abgaben; sonst null. */
   circleId: string | null;
   circleName: string | null;
+  /** Nummer des Versuchs ab 1. */
+  attempt: number;
 };
 export type QuizDetail = {
   id: string;
@@ -133,10 +136,19 @@ export type QuizDetail = {
   hasSubmissions: boolean;
   mySubmission: Submission | null;
   version: string;
+} & QuizOptions & {
+  attemptsUsed: number;
+  /** Beginn des laufenden Versuchs (nur mit Zeitlimit). */
+  startedAt: string | null;
+  resultHidden: boolean;
+  solutionsVisible: boolean;
+  passed: boolean | null;
 };
+/** Abschlusstest-Optionen. */
+export type QuizOptions = { timeLimitMinutes: number | null; shuffleQuestions: boolean; maxAttempts: number; passPercent: number | null; resultAfterDue: boolean };
 export type QuestionInput = { kind: QuestionKind; prompt: string; points: number; options?: { text: string; correct: boolean }[]; sampleAnswer?: string | null; imageId?: string | null };
 /** questions null = Fragen unverändert lassen. */
-export type QuizInput = { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: QuestionInput[] | null };
+export type QuizInput = { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: QuestionInput[] | null } & Partial<QuizOptions>;
 export type AnswerInput = { questionId: string; optionIds?: string[]; text?: string };
 
 export type UserSuggestion = { id: string; username: string; displayName: string; role: UserRole; circleId: string | null; circleName: string | null; circleStatus: CircleStatus };

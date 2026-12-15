@@ -9,7 +9,7 @@ import {
   isCommunityCode,
   materialBodyError,
   materialTitleError,
-  questionError,
+  questionError, quizOptionsError,
   quizTitleError,
   bannerImageError,
   limits,
@@ -22,7 +22,7 @@ import {
 } from '../../domain/validation';
 import { courseAccents } from '../../domain/format';
 import { isFileKind, isManualKind, scoreAnswer, splitPair } from '../../domain/scoring';
-import type { Answer, Notice, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
+import type { Answer, Notice, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizOptions, QuizSummary, Section, Submission, User, UserRole } from '../types';
 import { sampleImage, sampleImageSize, samplePdf, samplePdfSize } from './sampleFiles';
 
 /**
@@ -41,8 +41,8 @@ type StoredUser = User & { password: string };
 type StoredMaterial = Material & { fileUrl?: string };
 type StoredQuestion = Omit<Question, 'options' | 'choices' | 'imageId' | 'imageUrl'> & { imageId?: string | null; options: { id: string; text: string; isCorrect: boolean }[] };
 type StoredAnswer = Omit<Answer, 'fileName' | 'fileSize' | 'fileUrl'> & Partial<Pick<Answer, 'fileName' | 'fileSize' | 'fileUrl'>>;
-type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore'> & { position: number; questions: StoredQuestion[]; submissions: StoredSubmission[] };
-type StoredSubmission = Omit<Submission, 'circleId' | 'circleName' | 'answers'> & { answers: StoredAnswer[] };
+type StoredQuiz = Omit<QuizDetail, 'questions' | 'canManage' | 'canSubmit' | 'hasSubmissions' | 'mySubmission' | 'maxScore' | keyof QuizOptions | 'attemptsUsed' | 'startedAt' | 'resultHidden' | 'solutionsVisible' | 'passed'> & Partial<QuizOptions> & { starts?: { userId: string; attempt: number; startedAt: string }[]; position: number; questions: StoredQuestion[]; submissions: StoredSubmission[] };
+type StoredSubmission = Omit<Submission, 'circleId' | 'circleName' | 'answers' | 'attempt'> & { attempt?: number; answers: StoredAnswer[] };
 /** Bild einer Frage; Adresse wie bei Material im Speicher des Browsers (Datenadresse, bleibt beim Neuladen erhalten). */
 type StoredImage = { id: string; courseId: string; url: string; fileName: string };
 type StoredSection = Omit<Section, 'materials' | 'quizzes'> & { materials: StoredMaterial[]; quizzes: StoredQuiz[] };
@@ -52,7 +52,7 @@ type StoredNotice = { id: string; courseId: string | null; circleId: string | nu
 type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[]; notices: StoredNotice[]; images?: StoredImage[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v8';
+const STORAGE_KEY = 'dmz-moodle-vorschau-v9';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -118,6 +118,16 @@ function seed(): State {
     ],
     submissions: [],
   };
+  const finalQuiz: StoredQuiz = {
+    id: uid(), sectionId: '', title: 'Abschlusstest Woche 1', description: 'Zeigt die Abschlusstest-Optionen: 20 Minuten, zwei Versuche, bestanden ab 60 %, Fragen gemischt.',
+    required: false, dueAt: null, visible: true, position: 3, version: version(),
+    timeLimitMinutes: 20, shuffleQuestions: true, maxAttempts: 2, passPercent: 60, resultAfterDue: false,
+    questions: [
+      question('SingleChoice', 'Welcher Bereich gehört zum Hals?', 3, [option('Der Rachen (al-Halq)', true), option('Die Lippen'), option('Die Zunge')]),
+      question('TrueFalse', 'Die Lippen (asch-Schafatan) sind eine Artikulationsstelle.', 2, [option('Wahr', true), option('Falsch')]),
+    ],
+    submissions: [],
+  };
   const course = (title: string, description: string, status: CourseStatus, sections: StoredSection[], key: string | null, audience: CourseAudience = 'Enrolled', circles: Circle[] = []): StoredCourse => ({
     id: uid(), title, description, status, enrollmentKey: key, createdAt: t, updatedAt: t, version: version(), sections, audience, circleIds: circles.map((c) => c.id),
     banner: { color: null, imageUrl: null },
@@ -131,7 +141,7 @@ function seed(): State {
       material('Text', 'Die fünf Bereiche', 0, { body: '1. Der Mundraum (*al-Dschauf*)\n2. Der Rachen (*al-Halq*)\n3. Die Zunge (*al-Lisan*)\n4. Die Lippen (*asch-Schafatan*)\n5. Die Nase (*al-Chaischum*)' }),
       file('Arbeitsblatt Woche 1', 1, 'arbeitsblatt-woche-1.pdf', 'application/pdf', samplePdfSize, samplePdf),
       file('Übersicht als Bild', 2, 'makharidsch-uebersicht.png', 'image/png', sampleImageSize, sampleImage),
-    ], [makharidschQuiz, mixedQuiz, homeworkQuiz]),
+    ], [makharidschQuiz, mixedQuiz, homeworkQuiz, finalQuiz]),
     section('Woche 2: Nun Sakina und Tanwin', 'Izhar, Idgham, Iqlab und Ikhfa.', 2),
     section('Woche 3: Madd', 'Natürliche und abgeleitete Dehnungen.', 3, false),
   ], 'K7QM4XPA', 'Circles', [brothers, youngBrothers, sisters]);
@@ -159,6 +169,7 @@ function seed(): State {
   makharidschQuiz.sectionId = tajwid.sections[1]!.id;
   mixedQuiz.sectionId = tajwid.sections[1]!.id;
   homeworkQuiz.sectionId = tajwid.sections[1]!.id;
+  finalQuiz.sectionId = tajwid.sections[1]!.id;
   sampleQuestionImage.courseId = tajwid.id;
   // Eine Abgabe von Bilal, die noch auf Bewertung wartet: so ist die Bewertungsansicht gleich gefüllt.
   const bilal = others[0]!;
@@ -291,11 +302,20 @@ function detail(c: StoredCourse, u: StoredUser): CourseDetail {
 
 const maxScore = (q: StoredQuiz) => q.questions.reduce((sum, x) => sum + x.points, 0);
 
+/** Abschlusstest-Optionen mit Standardwerten (ältere gespeicherte Quizze kennen sie nicht). */
+const quizOptions = (q: StoredQuiz): QuizOptions => ({ timeLimitMinutes: q.timeLimitMinutes ?? null, shuffleQuestions: q.shuffleQuestions ?? false, maxAttempts: q.maxAttempts ?? 1, passPercent: q.passPercent ?? null, resultAfterDue: q.resultAfterDue ?? false });
+const attemptOf = (s: StoredSubmission) => s.attempt ?? 1;
+/** Beste Abgabe: höchste Punktzahl, bei Gleichstand der spätere Versuch. */
+const bestOf = (list: StoredSubmission[]) => [...list].sort((a, b) => b.score - a.score || attemptOf(b) - attemptOf(a))[0] ?? null;
+
 function quizSummary(q: StoredQuiz, u: StoredUser, manage: boolean): QuizSummary {
-  const mine = q.submissions.find((x) => x.userId === u.id);
+  const best = bestOf(q.submissions.filter((x) => x.userId === u.id));
+  const o = quizOptions(q);
+  const hidden = !manage && !!best && rules.isResultHidden(o.resultAfterDue, q.dueAt);
+  const mine = best ? (hidden ? { ...best, score: 0, status: 'AwaitingReview' as const } : best) : undefined;
   return {
     id: q.id, title: q.title, required: q.required, dueAt: q.dueAt, visible: q.visible, questionCount: q.questions.length, maxScore: maxScore(q),
-    mySubmission: mine ? { status: mine.status, score: mine.score, maxScore: mine.maxScore, submittedAt: mine.submittedAt } : null,
+    mySubmission: mine ? { status: mine.status, score: mine.score, maxScore: mine.maxScore, submittedAt: mine.submittedAt, resultHidden: hidden, passed: !hidden && mine.status === 'Graded' ? rules.passed(o.passPercent, mine.score, mine.maxScore) : null } : null,
     submissionCount: manage ? q.submissions.length : null,
     awaitingReviewCount: manage ? q.submissions.filter((x) => x.status === 'AwaitingReview').length : null,
   };
@@ -838,7 +858,7 @@ const withQuiz = (handler: (ctx: Ctx, x: QuizCtx, params: string[]) => Response)
 function withCircle(s: StoredSubmission): Submission {
   const user = db().users.find((x) => x.id === s.userId);
   const circle = user?.circleStatus === 'Confirmed' ? db().circles.find((c) => c.id === user.circleId) : undefined;
-  return { ...s, answers: s.answers.map((a) => ({ ...a, fileName: a.fileName ?? null, fileSize: a.fileSize ?? null, fileUrl: a.fileUrl ?? null })), circleId: circle?.id ?? null, circleName: circle?.name ?? null };
+  return { ...s, attempt: attemptOf(s), answers: s.answers.map((a) => ({ ...a, fileName: a.fileName ?? null, fileSize: a.fileSize ?? null, fileUrl: a.fileUrl ?? null })), circleId: circle?.id ?? null, circleName: circle?.name ?? null };
 }
 
 /** Wie das Backend: vor der Abgabe bleiben Lösungen verborgen (Lücken, Kurzantwort, rechte Seite der Zuordnung). */
@@ -850,19 +870,44 @@ function questionDto(x: StoredQuestion, reveal: boolean): Question {
   return { ...x, imageId: image?.id ?? null, imageUrl: image?.url ?? null, sampleAnswer: reveal ? x.sampleAnswer : null, choices, options: shown.map((o) => ({ ...o, text: text(o), isCorrect: reveal ? o.isCorrect : null })) };
 }
 
+/** Feste, je Person und Versuch andere Reihenfolge (wie ShuffleKey im Backend, nur nicht dieselben Werte). */
+function shuffleKey(userId: string, attempt: number, itemId: string) {
+  let h = 2166136261;
+  for (const ch of `${userId}|${attempt}|${itemId}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+
 function quizDetail({ c, q, u, manage }: QuizCtx): QuizDetail {
-  const mine = q.submissions.find((x) => x.userId === u.id) ?? null;
-  const reveal = manage || !!mine;
+  const o = quizOptions(q);
+  const all = q.submissions.filter((x) => x.userId === u.id);
+  const mine = bestOf(all);
+  const used = all.length;
+  const attemptsLeft = used < o.maxAttempts;
+  const hidden = !manage && !!mine && rules.isResultHidden(o.resultAfterDue, q.dueAt);
+  const reveal = rules.areSolutionsVisible(manage, !!mine, hidden, attemptsLeft);
+  const attempt = Math.min(used + 1, o.maxAttempts);
+  const startedAt = manage || !attemptsLeft ? null : (q.starts?.find((x) => x.userId === u.id && x.attempt === used + 1)?.startedAt ?? null);
+  const shuffle = !manage && o.shuffleQuestions;
+  const ordered = shuffle ? [...q.questions].sort((a, b) => shuffleKey(u.id, attempt, a.id) - shuffleKey(u.id, attempt, b.id)) : q.questions;
+  const questions = ordered.map((x) => {
+    const dto = questionDto(x, reveal);
+    return shuffle && !reveal && (x.kind === 'SingleChoice' || x.kind === 'MultipleChoice') ? { ...dto, options: [...dto.options].sort((a, b) => shuffleKey(u.id, attempt, a.id) - shuffleKey(u.id, attempt, b.id)) } : dto;
+  });
+  let dto = mine ? withCircle(mine) : null;
+  if (dto && hidden) dto = { ...dto, score: 0, status: 'AwaitingReview', answers: dto.answers.map((a) => ({ ...a, points: null })) };
+  else if (dto && !reveal) dto = { ...dto, answers: dto.answers.map((a) => ({ ...a, points: null })) };
   return {
     id: q.id, sectionId: q.sectionId, title: q.title, description: q.description, required: q.required, dueAt: q.dueAt, visible: q.visible, maxScore: maxScore(q),
-    questions: q.questions.map((x) => questionDto(x, reveal)),
-    canManage: manage, canSubmit: rules.canSubmitQuiz(manage, c.status, q.visible, q.dueAt, !!mine), hasSubmissions: manage && q.submissions.length > 0,
-    mySubmission: mine ? withCircle(mine) : null, version: q.version,
+    questions,
+    canManage: manage, canSubmit: rules.canSubmitQuiz(manage, c.status, q.visible, q.dueAt, !attemptsLeft), hasSubmissions: manage && q.submissions.length > 0,
+    mySubmission: dto, version: q.version,
+    ...o, attemptsUsed: used, startedAt, resultHidden: hidden, solutionsVisible: reveal,
+    passed: mine && !hidden && mine.status === 'Graded' ? rules.passed(o.passPercent, mine.score, mine.maxScore) : null,
   };
 }
 
 /** Eingaben prüfen wie im Backend; questions null = Fragen unverändert. */
-function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { error: Response } | { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: StoredQuestion[] | null } {
+function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { error: Response } | { title: string; description: string; required: boolean; dueAt: string | null; visible: boolean; questions: StoredQuestion[] | null } & QuizOptions {
   const title = String(body.title ?? '');
   const titleError = quizTitleError(title);
   if (titleError) return { error: problem(400, titleError) };
@@ -886,7 +931,11 @@ function readQuiz(body: Record<string, unknown>, requireQuestions: boolean): { e
       options: x.kind === 'Text' || isFileKind(x.kind) ? [] : (x.options ?? []).map((o) => ({ id: uid(), text: String(o.text).trim(), isCorrect: !!o.correct || ['Cloze', 'Matching', 'Ordering', 'ShortAnswer'].includes(x.kind) })),
     }));
   }
-  return { title: title.trim(), description, required: !!body.required, dueAt: (body.dueAt as string | null) ?? null, visible: body.visible !== false, questions };
+  const dueAt = (body.dueAt as string | null) ?? null;
+  const options = { timeLimitMinutes: (body.timeLimitMinutes as number | null | undefined) ?? null, shuffleQuestions: !!body.shuffleQuestions, maxAttempts: (body.maxAttempts as number | null | undefined) ?? 1, passPercent: (body.passPercent as number | null | undefined) ?? null, resultAfterDue: !!body.resultAfterDue };
+  const optionsProblem = quizOptionsError({ ...options, dueAt });
+  if (optionsProblem) return { error: problem(400, optionsProblem) };
+  return { title: title.trim(), description, required: !!body.required, dueAt, visible: body.visible !== false, questions, ...options };
 }
 
 route('POST', '/courses/:id/sections/:id/quizzes', withSection(({ body }, c, s, u) => {
@@ -905,7 +954,7 @@ route('PUT', '/courses/:id/quizzes/:id', withQuiz((ctx, x) => {
   const input = readQuiz(ctx.body, false);
   if ('error' in input) return input.error;
   if (input.questions && x.q.submissions.length > 0) return problem(400, 'Es gibt schon Abgaben. Fragen lassen sich nicht mehr ändern; Titel, Frist, Pflicht und Sichtbarkeit schon.');
-  Object.assign(x.q, { title: input.title, description: input.description, required: input.required, dueAt: input.dueAt, visible: input.visible, version: version() });
+  Object.assign(x.q, { title: input.title, description: input.description, required: input.required, dueAt: input.dueAt, visible: input.visible, timeLimitMinutes: input.timeLimitMinutes, shuffleQuestions: input.shuffleQuestions, maxAttempts: input.maxAttempts, passPercent: input.passPercent, resultAfterDue: input.resultAfterDue, version: version() });
   if (input.questions) x.q.questions = input.questions;
   touch(x.c);
   save();
@@ -921,7 +970,15 @@ route('DELETE', '/courses/:id/quizzes/:id', withQuiz((_ctx, x) => {
 route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body, files }, x) => {
   const { q, u } = x;
   if (x.manage) return problem(400, 'Als Kursleitung kannst du das Quiz ansehen, aber nicht abgeben.');
-  if (q.submissions.some((s) => s.userId === u.id)) return problem(409, 'Du hast dieses Quiz schon abgegeben.');
+  const o = quizOptions(q);
+  const used = q.submissions.filter((s) => s.userId === u.id).length;
+  if (used >= o.maxAttempts) return problem(409, o.maxAttempts === 1 ? 'Du hast dieses Quiz schon abgegeben.' : 'Du hast alle Versuche aufgebraucht.');
+  const attempt = used + 1;
+  if (o.timeLimitMinutes !== null) {
+    const start = q.starts?.find((s) => s.userId === u.id && s.attempt === attempt);
+    if (!start) return problem(400, 'Bitte den Test zuerst starten.');
+    if (rules.isTimeUp(o.timeLimitMinutes, start.startedAt)) return problem(400, 'Die Zeit ist abgelaufen. Diese Abgabe wird nicht mehr angenommen.');
+  }
   if (rules.isOverdue(q.dueAt)) return problem(400, 'Die Frist ist abgelaufen. Eine Abgabe ist nicht mehr möglich.');
   if (!rules.canSubmitQuiz(false, x.c.status, q.visible, q.dueAt, false)) return problem(400, 'Dieses Quiz nimmt gerade keine Abgaben an.');
   // Mit Dateien kommt die Abgabe als Formular: „answers“ ist dann ein JSON-Text.
@@ -947,10 +1004,29 @@ route('POST', '/courses/:id/quizzes/:id/submissions', withQuiz(({ body, files },
     answers.push({ questionId: question.id, optionIds: selected, text: text || null, points, ...(upload ? { fileName: upload.name, fileSize: upload.size, fileUrl: upload.url } : {}) });
   }
   const submission: StoredSubmission = {
-    id: uid(), userId: u.id, displayName: u.displayName, username: u.username, submittedAt: now(), gradedAt: null, maxScore: maxScore(q), answers,
+    id: uid(), userId: u.id, displayName: u.displayName, username: u.username, attempt, submittedAt: now(), gradedAt: null, maxScore: maxScore(q), answers,
     score: answers.reduce((sum, a) => sum + (a.points ?? 0), 0), status: answers.some((a) => a.points === null) ? 'AwaitingReview' : 'Graded',
   };
   q.submissions.push(submission);
+  save();
+  return json(200, quizDetail(x));
+}));
+route('POST', '/courses/:id/quizzes/:id/start', withQuiz((_ctx, x) => {
+  const { q, u } = x;
+  if (x.manage) return problem(400, 'Als Kursleitung kannst du das Quiz ansehen, aber nicht starten.');
+  const o = quizOptions(q);
+  const mineAll = () => q.submissions.filter((s) => s.userId === u.id);
+  if (!rules.canSubmitQuiz(false, x.c.status, q.visible, q.dueAt, mineAll().length >= o.maxAttempts)) return problem(400, 'Dieses Quiz nimmt gerade keine Abgaben an.');
+  q.starts ??= [];
+  let attempt = mineAll().length + 1;
+  const old = q.starts.find((s) => s.userId === u.id && s.attempt === attempt);
+  if (old && rules.isTimeUp(o.timeLimitMinutes, old.startedAt)) {
+    // Zeit abgelaufen ohne Abgabe: der Versuch verfällt mit 0 Punkten.
+    q.submissions.push({ id: uid(), userId: u.id, displayName: u.displayName, username: u.username, attempt, submittedAt: new Date(new Date(old.startedAt).getTime() + (o.timeLimitMinutes ?? 0) * 60_000).toISOString(), gradedAt: null, maxScore: maxScore(q), answers: [], score: 0, status: 'Graded' });
+    if (attempt >= o.maxAttempts) { save(); return problem(409, 'Die Zeit ist abgelaufen und es gibt keinen weiteren Versuch.'); }
+    attempt += 1;
+  }
+  if (!q.starts.some((s) => s.userId === u.id && s.attempt === attempt)) q.starts.push({ userId: u.id, attempt, startedAt: now() });
   save();
   return json(200, quizDetail(x));
 }));

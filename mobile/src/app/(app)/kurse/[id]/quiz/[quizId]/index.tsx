@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { CircleCheckBig, ClipboardList, Pencil, Send, Trash2 } from 'lucide-react-native';
+import { CircleCheckBig, ClipboardList, Hourglass, Pencil, RotateCcw, Send, Trash2 } from 'lucide-react-native';
 import { ActionButton } from '../../../../../../components/buttons';
 import { Tag } from '../../../../../../components/badges';
 import { ConfirmDialog, useNotify } from '../../../../../../components/feedback';
@@ -18,7 +18,7 @@ import { ApiError, errorMessage } from '../../../../../../data/api';
 import { useQuiz, useQuizActions } from '../../../../../../data/queries';
 import type { Answer, Question, QuizDetail } from '../../../../../../data/types';
 import { dueLabel, formatDateTime, plural, questionKindLabel, scoreLabel } from '../../../../../../domain/format';
-import { isOverdue } from '../../../../../../domain/rules';
+import { isOverdue, secondsLeft } from '../../../../../../domain/rules';
 import { limits } from '../../../../../../domain/validation';
 import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
 import { useCourseRoute, useUp } from '../../../../../../navigation/courseRoute';
@@ -47,10 +47,10 @@ export default function QuizScreen() {
             <QuizHeader quiz={q} />
             {q.canManage ? (
               <ManagerView quiz={q} courseId={id} base={base} canEdit={!!course.data?.permissions.canEditContent} onDeleted={back} />
+            ) : q.canSubmit ? (
+              <Attempt quiz={q} courseId={id} />
             ) : q.mySubmission ? (
               <ResultView quiz={q} />
-            ) : q.canSubmit ? (
-              <AnswerForm quiz={q} courseId={id} />
             ) : (
               <Banner tone="warning" title={isOverdue(q.dueAt) ? 'Frist abgelaufen' : 'Gerade nicht verfügbar'}>
                 {isOverdue(q.dueAt) ? 'Die Abgabe ist nicht mehr möglich. Bei Fragen wende dich an deine Lehrkraft.' : 'Dieses Quiz nimmt gerade keine Abgaben an.'}
@@ -71,6 +71,10 @@ function QuizHeader({ quiz }: { quiz: QuizDetail }) {
         <Tag label={dueLabel(quiz.dueAt)} tone={isOverdue(quiz.dueAt) ? 'danger' : 'neutral'} />
         <Tag label={`${plural(quiz.questions.length, 'Frage', 'Fragen')} · ${plural(quiz.maxScore, 'Punkt', 'Punkte')}`} />
         {!quiz.visible && <Tag label="Ausgeblendet" />}
+        {quiz.timeLimitMinutes !== null && <Tag label={`Zeitlimit ${quiz.timeLimitMinutes} Min.`} />}
+        {quiz.maxAttempts > 1 && <Tag label={`${quiz.maxAttempts} Versuche`} />}
+        {quiz.passPercent !== null && <Tag label={`Bestanden ab ${quiz.passPercent} %`} />}
+        {quiz.resultAfterDue && <Tag label="Ergebnis nach der Frist" />}
       </HStack>
       {!!quiz.description && <Text className="text-typography-700">{quiz.description}</Text>}
     </Panel>
@@ -93,6 +97,62 @@ function QuestionCard({ index, question, children }: { index: number; question: 
   );
 }
 
+/**
+ * Ein Versuch: mit Zeitlimit erst „Test starten“ (der Server merkt sich den Beginn), dann Fragen mit Countdown.
+ * Wer schon abgegeben hat und noch Versuche übrig hat, sieht zuerst das bisherige Ergebnis.
+ */
+function Attempt({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) {
+  const actions = useQuizActions(courseId);
+  // Merkt sich, für welchen Versuch gestartet wurde; nach der Abgabe zählt der nächste Versuch neu.
+  const [startedFor, setStartedFor] = useState<number>();
+  const started = startedFor === quiz.attemptsUsed;
+  const [error, setError] = useState<string>();
+  const limit = quiz.timeLimitMinutes;
+  const running = limit !== null && !!quiz.startedAt && secondsLeft(limit, quiz.startedAt) > 0;
+  const again = !!quiz.mySubmission;
+  const begin = async () => {
+    setError(undefined);
+    try {
+      if (limit !== null) await actions.start.mutateAsync(quiz.id);
+      setStartedFor(quiz.attemptsUsed);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  if (running || started || (!again && limit === null)) return <AnswerForm key={quiz.attemptsUsed} quiz={quiz} courseId={courseId} />;
+  return (
+    <VStack className="gap-3">
+      {again && <ResultView quiz={quiz} />}
+      <Panel className="p-4 gap-2">
+        <Heading size="sm" className="text-typography-900">{again ? `Versuch ${quiz.attemptsUsed + 1} von ${quiz.maxAttempts}` : 'Bereit für den Test?'}</Heading>
+        <Text className="text-typography-700">
+          {limit !== null
+            ? `Du hast ${limit} Minuten, sobald du startest. Die Zeit läuft weiter, auch wenn du die Seite schließt; nach Ablauf wird automatisch abgegeben.`
+            : 'Dein bester Versuch zählt.'}
+          {again && limit === null ? ' Die Lösungen siehst du erst nach deinem letzten Versuch.' : ''}
+        </Text>
+        {!!error && <Banner tone="danger" title="Nicht gestartet">{error}</Banner>}
+        <HStack className="justify-end">
+          <ActionButton label={again ? 'Erneut versuchen' : 'Test starten'} icon={again ? RotateCcw : Hourglass} onPress={begin} busy={actions.start.isPending} />
+        </HStack>
+      </Panel>
+    </VStack>
+  );
+}
+
+/** Restzeit in Sekunden, jede Sekunde aktualisiert; null ohne Zeitlimit. */
+function useCountdown(limit: number | null, startedAt: string | null) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (limit === null) return;
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [limit]);
+  return limit !== null && startedAt ? secondsLeft(limit, startedAt) : null;
+}
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) {
   const actions = useQuizActions(courseId);
   const notify = useNotify();
@@ -100,6 +160,8 @@ function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) 
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string>();
   const open = quiz.questions.filter((x) => !isAnswered(x, draft[x.id])).length;
+  const left = useCountdown(quiz.timeLimitMinutes, quiz.startedAt);
+  const last = quiz.attemptsUsed + 1 >= quiz.maxAttempts;
 
   const choose = (question: Question, optionId: string) =>
     setDraft((d) => {
@@ -126,9 +188,23 @@ function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) 
       setError(errorMessage(e));
     }
   };
+  // Zeit abgelaufen: einmal automatisch abgeben, was bis dahin beantwortet ist.
+  const auto = useRef(false);
+  useEffect(() => {
+    if (left === 0 && !auto.current) {
+      auto.current = true;
+      void submit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left]);
 
   return (
     <VStack className="gap-3">
+      {left !== null && (
+        <Banner tone={left <= 60 ? 'danger' : 'info'} icon={Hourglass} title={`Noch ${clock(left)} Minuten`}>
+          Danach wird automatisch abgegeben, was du bis dahin beantwortet hast.
+        </Banner>
+      )}
       {quiz.questions.map((question, i) => (
         <QuestionCard key={question.id} index={i} question={question}>
           {hasOwnInput(question) ? (
@@ -165,8 +241,10 @@ function AnswerForm({ quiz, courseId }: { quiz: QuizDetail; courseId: string }) 
         title="Quiz abgeben?"
         message={
           open > 0
-            ? `${plural(open, 'Frage ist', 'Fragen sind')} noch offen. Du kannst nur einmal abgeben; offene Fragen zählen 0 Punkte.`
-            : 'Du kannst nur einmal abgeben. Danach siehst du dein Ergebnis und die Lösungen.'
+            ? `${plural(open, 'Frage ist', 'Fragen sind')} noch offen. ${last ? 'Das ist dein letzter Versuch' : 'Du kannst danach erneut versuchen'}; offene Fragen zählen 0 Punkte.`
+            : last
+              ? 'Das ist dein letzter Versuch. Danach siehst du dein Ergebnis und die Lösungen.'
+              : `Danach siehst du dein Ergebnis. Du hast noch ${plural(quiz.maxAttempts - quiz.attemptsUsed - 1, 'weiteren Versuch', 'weitere Versuche')}.`
         }
         confirmLabel="Abgeben"
         onConfirm={submit}
@@ -180,18 +258,29 @@ function answerFor(answers: Answer[], questionId: string) {
   return answers.find((a) => a.questionId === questionId);
 }
 
-/** Eigene Abgabe mit Ergebnis und Lösungen. */
+/** Eigene Abgabe mit Ergebnis; Lösungen und Einzelpunkte erst, wenn sie freigegeben sind. */
 function ResultView({ quiz }: { quiz: QuizDetail }) {
   const sub = quiz.mySubmission!;
   const graded = sub.status === 'Graded';
+  const best = quiz.maxAttempts > 1 ? ` (bester von ${quiz.attemptsUsed} Versuchen)` : '';
+  const text = quiz.resultHidden
+    ? `Abgegeben am ${formatDateTime(sub.submittedAt)}. Dein Ergebnis siehst du nach der Frist${quiz.dueAt ? ` (${formatDateTime(quiz.dueAt)})` : ''}.`
+    : `Abgegeben am ${formatDateTime(sub.submittedAt)}. ${graded ? `Ergebnis${best}: ${scoreLabel(sub.score, sub.maxScore)}.` : `Vorläufig ${scoreLabel(sub.score, sub.maxScore)}${best}; offene Antworten bewertet deine Lehrkraft noch.`}`;
   return (
     <VStack className="gap-3">
-      <Banner tone="success" icon={CircleCheckBig} title="Erfolgreich abgegeben">
-        {`Abgegeben am ${formatDateTime(sub.submittedAt)}. ${graded ? `Ergebnis: ${scoreLabel(sub.score, sub.maxScore)}.` : `Vorläufig ${scoreLabel(sub.score, sub.maxScore)}; offene Antworten bewertet deine Lehrkraft noch.`}`}
-      </Banner>
-      {quiz.questions.map((question, i) => (
-        <SolvedQuestion key={question.id} index={i} question={question} answer={answerFor(sub.answers, question.id)} />
-      ))}
+      <Banner tone="success" icon={CircleCheckBig} title="Erfolgreich abgegeben">{text}</Banner>
+      {quiz.passed !== null && (
+        <Banner tone={quiz.passed ? 'success' : 'warning'} title={quiz.passed ? 'Bestanden' : 'Nicht bestanden'}>
+          {`Bestehensgrenze: ${quiz.passPercent} % der Punkte.`}
+        </Banner>
+      )}
+      {quiz.resultHidden || !quiz.solutionsVisible ? (
+        <Text size="sm" className="text-typography-500">
+          {quiz.resultHidden ? 'Punkte und Lösungen erscheinen nach der Frist.' : 'Die Lösungen siehst du nach deinem letzten Versuch.'}
+        </Text>
+      ) : (
+        quiz.questions.map((question, i) => <SolvedQuestion key={question.id} index={i} question={question} answer={answerFor(sub.answers, question.id)} />)
+      )}
     </VStack>
   );
 }

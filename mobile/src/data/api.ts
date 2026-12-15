@@ -356,6 +356,10 @@ export class ApiClient {
   deleteQuiz(id: string, quizId: string) {
     return this.request<void>('DELETE', `/courses/${id}/quizzes/${quizId}`);
   }
+  /** Beginnt einen Versuch; der Server misst das Zeitlimit. */
+  async startQuiz(id: string, quizId: string) {
+    return this.withQuizRoot(await this.request<QuizDetail>('POST', `/courses/${id}/quizzes/${quizId}/start`, undefined, { retry: false }));
+  }
   /** Mit Dateien (Datei-Abgabe, Audio) als multipart: Feld „answers“ und je Frage „file_<ID ohne Bindestriche>“. */
   async submitQuiz(id: string, quizId: string, answers: AnswerInput[], files: Record<string, UploadFile> = {}) {
     const url = `/courses/${id}/quizzes/${quizId}/submissions`;

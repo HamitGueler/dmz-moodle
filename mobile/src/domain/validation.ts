@@ -40,6 +40,17 @@ export function bannerImageError(fileName: string, size: number): string | undef
   return bannerImageTypes[ext] ? undefined : 'Bitte ein Bild im Format PNG, JPEG oder WebP wählen.';
 }
 
+export const quizOptionLimits = { timeLimitMax: 300, attemptsMax: 5 };
+
+/** Spiegelt Validation.QuizOptionsError im Backend. */
+export function quizOptionsError(o: { timeLimitMinutes: number | null; maxAttempts: number; passPercent: number | null; resultAfterDue: boolean; dueAt: string | null }): string | undefined {
+  if (o.timeLimitMinutes !== null && (o.timeLimitMinutes < 1 || o.timeLimitMinutes > quizOptionLimits.timeLimitMax)) return `Das Zeitlimit liegt zwischen 1 und ${quizOptionLimits.timeLimitMax} Minuten.`;
+  if (o.maxAttempts < 1 || o.maxAttempts > quizOptionLimits.attemptsMax) return `Erlaubt sind 1 bis ${quizOptionLimits.attemptsMax} Versuche.`;
+  if (o.passPercent !== null && (o.passPercent < 1 || o.passPercent > 100)) return 'Die Bestehensgrenze liegt zwischen 1 und 100 Prozent.';
+  if (o.resultAfterDue && o.dueAt === null) return '„Ergebnis erst nach der Frist“ braucht eine Frist.';
+  return undefined;
+}
+
 export function quizTitleError(title: string): string | undefined {
   const t = title.trim();
   if (!t) return 'Bitte einen Titel für das Quiz angeben.';

@@ -54,7 +54,8 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Datei-Abgabe (Hausaufgabe), Audio-Antwort (Aufnahme im Browser oder Audiodatei), Bild-Frage (Bild an jeder Frage) | ✅ (Aufnahme nur im Browser; auf dem Handy Datei wählen) |
 | Aufgaben mit Frist, Datei- oder Textabgabe, Note und Feedback | ○ |
 | Fehlerprotokoll für Admins (wie DMZ Finanzen) | ✅ |
-| Abschlussprüfungen: Zeitlimit, Versuche, Fragenpool, Zufallsreihenfolge | ○ |
+| Abschlusstest-Optionen je Quiz: Zeitlimit (Server misst), Fragen mischen, 1–5 Versuche (bester zählt), Bestehensgrenze, Ergebnis erst nach der Frist | ✅ |
+| Fragenpool (zufällige Auswahl aus mehr Fragen) | ○ |
 | Bewertung automatisch und manuell, Notenbuch, Fortschritt | ○ |
 | Hinweise und Fristen: Lehrkraft schreibt Hinweise im Kurs oder Kreis, optional mit Termin/Frist und Ablaufdatum („verschwindet nach …“); Übersicht zeigt aktive Hinweise und anstehende Quizfristen | ✅ |
 | Push-Benachrichtigungen | ○ |
@@ -228,7 +229,7 @@ im verbundenen Modus entscheidet nur das Backend):
   5 MB) werden vorab am Kurs hochgeladen (`POST /courses/{id}/quiz-images`) und an Fragen gehängt; nicht mehr
   verwendete Bilder werden beim Speichern, Quiz-/Abschnitts-/Kurslöschen entfernt, Kopien bekommen eigene Bilder.
   Lösungen (Lücken, Kurzantwort, rechte Seite der Zuordnung, richtige Reihenfolge) liefert die API
-  erst nach der eigenen Abgabe oder an Verwaltende; die rechten Seiten kommen vorab getrennt und
+  erst nach der eigenen Abgabe (bei mehreren Versuchen erst nach dem letzten) oder an Verwaltende; die rechten Seiten kommen vorab getrennt und
   alphabetisch (`choices`). Von Hand bewertbar sind nur Textaufgabe und Kurzantwort. Nach
   der ersten Abgabe sind die Fragen fest; Titel, Hinweis, Pflicht, Frist und Sichtbarkeit bleiben änderbar.
   Die Abgabenliste ist nach dem aktuell bestätigten Kreis der Person gruppiert (aufklappbar,
@@ -256,6 +257,14 @@ im verbundenen Modus entscheidet nur das Backend):
   Beschreibung ≤ 4000, Abschnittstitel ≤ 120, Zusammenfassung ≤ 2000 Zeichen.
 - **Gleichzeitige Änderungen:** jede änderbare Entität hat eine Version; Änderungen senden sie als
   `If-Match`, bei Abweichung antwortet die API mit **409** und die App lädt neu.
+
+  **Abschlusstest-Optionen** (je Quiz, alle optional): *Zeitlimit* 1–300 Minuten: Teilnehmende starten den Versuch
+  (`POST …/start`), der Server merkt sich den Beginn und nimmt Abgaben bis Limit plus 30 s Zusatzzeit an; die App
+  zeigt den Countdown und gibt bei Ablauf automatisch ab. Läuft die Zeit ohne Abgabe ab, verfällt der Versuch mit
+  0 Punkten. *Fragen mischen*: je Person und Versuch feste, andere Reihenfolge (auch der Auswahlantworten).
+  *Versuche* 1–5: der beste Versuch zählt (höchste Punktzahl, bei Gleichstand der spätere), Lösungen erst nach dem
+  letzten Versuch. *Bestehensgrenze* 1–100 %: „Bestanden“/„Nicht bestanden“ sobald bewertet. *Ergebnis erst nach der
+  Frist*: bis dahin weder Punkte noch Lösungen (braucht eine Frist). Regeln in `QuizRules` und `src/domain/rules.ts`.
 
 ## 6. Architektur
 
@@ -309,7 +318,7 @@ Health: `/health/live`, `/health/ready` (mit Datenbank).
 | Kurs kopieren | `POST /courses/{id}/copy` |
 | Material | `POST /courses/{id}/sections/{sectionId}/materials`, `POST …/materials/files` (multipart), `PUT …/materials/order`, `PUT/DELETE …/materials/{materialId}`, `GET …/materials/{materialId}/link`, `GET /files/{materialId}?exp&sig` |
 | Kursbanner | `PUT /courses/{id}/banner`, `POST/DELETE /courses/{id}/banner/image`, `GET /banners/{courseId}?exp&sig` |
-| Quizze | `POST /courses/{id}/sections/{sectionId}/quizzes`, `GET/PUT/DELETE /courses/{id}/quizzes/{quizId}`, `POST/GET /courses/{id}/quizzes/{quizId}/submissions`, `PUT …/submissions/{submissionId}/grades` |
+| Quizze | `POST /courses/{id}/sections/{sectionId}/quizzes`, `GET/PUT/DELETE /courses/{id}/quizzes/{quizId}`, `POST /courses/{id}/quizzes/{quizId}/start`, `POST/GET /courses/{id}/quizzes/{quizId}/submissions`, `PUT …/submissions/{submissionId}/grades` |
 | Quiz-Dateien | `POST /courses/{id}/quiz-images`, `GET /quiz-images/{id}?exp&sig`, `GET /quiz-files/{answerId}?exp&sig` |
 | Hinweise und Fristen | `GET /agenda`, `GET/POST /courses/{id}/notices`, `GET/POST /circles/{id}/notices`, `PUT/DELETE /notices/{id}` (`PUT` mit `If-Match`) |
 | Teilnehmer-Vorschläge | `GET /users/search?q=` (Lehrkraft, Admin; mit `circleId`, `circleName`, `circleStatus`) |
@@ -467,6 +476,7 @@ Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-mo
 | Material: PDF hochladen, in der Vorschau blättern, herunterladen | Playwright | `mobile/e2e/material.spec.ts` |
 | Navigation: Kursadresse mit Name und ID (Direktaufruf, Neuladen, reine ID), Zurück-Pfeil, Seitenleiste auf/zu, Reiter, Kacheln/Liste | Playwright | `mobile/e2e/navigation.spec.ts` |
 | Quiz: Datei-Abgabe und Bild-Frage gegen echtes Backend | Playwright | `mobile/e2e/quiz-files.spec.ts` |
+| Abschlusstest-Optionen: Versuche, Zeitlimit mit Start, Bestehensgrenze, Ergebnis nach Frist | xUnit, Jest | `QuizApiTests`, `QuizOptionRulesTests`, `previewServer.test.ts`, `quiz.test.tsx` |
 | Hinweise: Lehrkraft schreibt Hinweis mit Termin, Schüler·in sieht ihn in der Übersicht | Playwright | `mobile/e2e/notices.spec.ts` |
 | Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
 | API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |

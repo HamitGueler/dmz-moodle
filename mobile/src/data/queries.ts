@@ -205,6 +205,7 @@ export function useQuizActions(courseId: string) {
       onSettled: (_d, _e, v) => refresh(v.quizId),
     }),
     uploadImage: useMutation({ mutationFn: (file: UploadFile) => api.uploadQuizImage(courseId, file) }),
+    start: useMutation({ mutationFn: (quizId: string) => api.startQuiz(courseId, quizId), onSuccess: put }),
     remove: useMutation({
       mutationFn: (quizId: string) => api.deleteQuiz(courseId, quizId),
       onSuccess: (_d, quizId) => qc.removeQueries({ queryKey: keys.quiz(courseId, quizId) }),

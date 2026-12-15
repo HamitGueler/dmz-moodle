@@ -289,6 +289,43 @@ describe('Vorschau-Server', () => {
     await expect(student.quiz(tajwid.id, hidden.id)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('Quiz-Optionen: Versuche, Bestehensgrenze, Start bei Zeitlimit, Ergebnis nach der Frist', async () => {
+    const teacher = await as('lehrer');
+    const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;
+    const sectionId = (await teacher.course(tajwid.id)).sections[0]!.id;
+    const questions = [{ kind: 'TrueFalse' as const, prompt: 'Stimmt das?', points: 2, options: [{ text: 'Wahr', correct: true }, { text: 'Falsch', correct: false }] }];
+    const base = { description: '', required: false, dueAt: null, visible: true, questions };
+    await expect(teacher.createQuiz(tajwid.id, sectionId, { ...base, title: 'Kaputt', timeLimitMinutes: 0 })).rejects.toMatchObject({ status: 400 });
+    const quiz = await teacher.createQuiz(tajwid.id, sectionId, { ...base, title: 'Zwei Versuche', maxAttempts: 2, passPercent: 50 });
+    const student = await as('schueler');
+    const q = (await student.quiz(tajwid.id, quiz.id)).questions[0]!;
+    const first = await student.submitQuiz(tajwid.id, quiz.id, [{ questionId: q.id, optionIds: [q.options[1]!.id] }]);
+    expect(first.canSubmit).toBe(true);
+    expect(first.passed).toBe(false);
+    expect(first.solutionsVisible).toBe(false);
+    expect(first.questions[0]!.options.every((o) => o.isCorrect === null)).toBe(true);
+    const second = await student.submitQuiz(tajwid.id, quiz.id, [{ questionId: q.id, optionIds: [q.options[0]!.id] }]);
+    expect(second.canSubmit).toBe(false);
+    expect(second.solutionsVisible).toBe(true);
+    expect(second.passed).toBe(true);
+    expect(second.mySubmission).toMatchObject({ score: 2, attempt: 2 });
+    await expect(student.submitQuiz(tajwid.id, quiz.id, [])).rejects.toMatchObject({ status: 409 });
+    expect((await teacher.submissions(tajwid.id, quiz.id)).map((s) => s.attempt).sort()).toEqual([1, 2]);
+
+    const timed = await teacher.createQuiz(tajwid.id, sectionId, { ...base, title: 'Mit Zeit', timeLimitMinutes: 20 });
+    await expect(student.submitQuiz(tajwid.id, timed.id, [])).rejects.toMatchObject({ status: 400 });
+    const running = await student.startQuiz(tajwid.id, timed.id);
+    expect(running.startedAt).not.toBeNull();
+    expect((await student.startQuiz(tajwid.id, timed.id)).startedAt).toBe(running.startedAt);
+    await student.submitQuiz(tajwid.id, timed.id, []);
+
+    const due = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const delayed = await teacher.createQuiz(tajwid.id, sectionId, { ...base, title: 'Später', dueAt: due, resultAfterDue: true, passPercent: 50 });
+    const hidden = await student.submitQuiz(tajwid.id, delayed.id, []);
+    expect(hidden).toMatchObject({ resultHidden: true, solutionsVisible: false, passed: null });
+    expect(hidden.mySubmission!.score).toBe(0);
+  });
+
   it('Banner, Teilnehmer-Vorschläge und Fehlerprotokoll', async () => {
     const teacher = await as('lehrer');
     const tajwid = (await teacher.courses()).items.find((c) => c.title.startsWith('Tajwid'))!;

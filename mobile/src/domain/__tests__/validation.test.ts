@@ -90,3 +90,18 @@ describe('Eingaberegeln', () => {
   });
 });
 
+
+describe('Abschlusstest-Optionen', () => {
+  const ok = { timeLimitMinutes: null, maxAttempts: 1, passPercent: null, resultAfterDue: false, dueAt: null };
+  it.each([
+    [{}, false],
+    [{ timeLimitMinutes: 0 }, true],
+    [{ timeLimitMinutes: 301 }, true],
+    [{ maxAttempts: 6 }, true],
+    [{ passPercent: 0 }, true],
+    [{ resultAfterDue: true }, true],
+    [{ resultAfterDue: true, dueAt: '2026-12-20T10:00:00Z', passPercent: 60, timeLimitMinutes: 30, maxAttempts: 3 }, false],
+  ])('%j', (change, invalid) => {
+    expect(v.quizOptionsError({ ...ok, ...change }) !== undefined).toBe(invalid);
+  });
+});

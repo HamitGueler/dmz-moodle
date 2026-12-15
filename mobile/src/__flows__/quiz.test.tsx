@@ -53,6 +53,29 @@ describe('Quizze', () => {
     expect(screen.getByText('Musterlösung')).toBeTruthy();
   });
 
+  it('Schüler·in startet den Abschlusstest, versucht es ein zweites Mal und sieht erst danach die Lösungen', async () => {
+    await startApp();
+    await loginAs('schueler');
+    await pressLabel(/^Tajwid für Anfänger/);
+    await pressLabel(/^Quiz Abschlusstest/);
+    // Mit Zeitlimit zeigt das Quiz zuerst „Test starten“, noch keine Fragen.
+    await screen.findByText('Bereit für den Test?');
+    expect(screen.queryByText('Abgeben')).toBeNull();
+    await pressLabel('Test starten');
+    await screen.findByText(/Noch \d+:\d\d Minuten/);
+    await pressLabel('Abgeben');
+    await screen.findByText('Quiz abgeben?');
+    await pressLast('Abgeben');
+
+    // Erster Versuch leer: nicht bestanden, Lösungen bleiben verborgen, ein weiterer Versuch ist möglich.
+    expect(await screen.findByText('Nicht bestanden')).toBeTruthy();
+    expect(screen.getByText(/Die Lösungen siehst du nach deinem letzten Versuch/)).toBeTruthy();
+    expect(screen.queryByText('Richtig')).toBeNull();
+    expect(screen.getByText('Versuch 2 von 2')).toBeTruthy();
+    await pressLabel('Erneut versuchen');
+    await screen.findByText(/Noch \d+:\d\d Minuten/);
+  });
+
   it('Lehrkraft legt einen Lückentext mit Lösungen an', async () => {
     await startApp();
     await loginAs('lehrer');

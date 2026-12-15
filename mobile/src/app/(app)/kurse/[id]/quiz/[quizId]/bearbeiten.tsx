@@ -1,20 +1,19 @@
 import React from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useNotify } from '../../../../../../components/feedback';
 import { Screen } from '../../../../../../components/Layout';
 import { QuizEditor } from '../../../../../../components/quiz/QuizEditor';
 import { ErrorState, LoadingList } from '../../../../../../components/states';
 import { useQuiz, useQuizActions } from '../../../../../../data/queries';
 import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
+import { useCourseRoute, useUp } from '../../../../../../navigation/courseRoute';
 
 export default function EditQuizScreen() {
-  const { id, quizId } = useLocalSearchParams<{ id: string; quizId: string }>();
-  const router = useRouter();
+  const { courseId: id, quizId = '', base } = useCourseRoute();
   const quiz = useQuiz(id, quizId);
-  const crumbs = useCourseCrumbs(id, { quizId, tail: ['Bearbeiten'] });
+  const crumbs = useCourseCrumbs({ quiz: true, tail: ['Bearbeiten'] });
   const actions = useQuizActions(id);
   const notify = useNotify();
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}/quiz/${quizId}`));
+  const back = useUp(`${base}/quiz/${quizId}`);
   return (
     <Screen title="Quiz bearbeiten" onBack={back} breadcrumbs={crumbs}>
       {quiz.isPending ? (

@@ -1,19 +1,17 @@
 import React from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CourseForm } from '../../../../components/CourseForm';
 import { BannerPicker } from '../../../../components/course/BannerPicker';
 import { Screen } from '../../../../components/Layout';
 import { ErrorState, LoadingList } from '../../../../components/states';
-import { useCourse, useCourseActions } from '../../../../data/queries';
+import { useCourseActions } from '../../../../data/queries';
 import { useCourseCrumbs } from '../../../../navigation/crumbs';
+import { useCourseRoute, useUp } from '../../../../navigation/courseRoute';
 
 export default function EditCourseScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const crumbs = useCourseCrumbs(id, { tail: ['Bearbeiten'] });
-  const router = useRouter();
-  const course = useCourse(id);
+  const { course, base } = useCourseRoute();
+  const crumbs = useCourseCrumbs({ tail: ['Bearbeiten'] });
   const actions = useCourseActions(course.data);
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}`));
+  const back = useUp(base);
   return (
     <Screen title="Kurs bearbeiten" onBack={back} breadcrumbs={crumbs}>
       {course.isPending ? (

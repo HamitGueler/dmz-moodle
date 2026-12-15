@@ -17,7 +17,7 @@ export default function AppLayout() {
       tabBar={(props) => (wide ? <SideBar {...props} /> : <BottomBar {...props} />)}
       screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom', sceneStyle: { backgroundColor: 'transparent' } }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Start' }} />
+      <Tabs.Screen name="index" options={{ title: 'Start', href: null }} />
       <Tabs.Screen name="kurse" options={{ title: 'Kurse' }} />
       <Tabs.Screen name="verwaltung" options={{ title: 'Verwaltung', href: canAssignCircles(user.role) ? undefined : null }} />
       <Tabs.Screen name="profil" options={{ title: 'Profil' }} />

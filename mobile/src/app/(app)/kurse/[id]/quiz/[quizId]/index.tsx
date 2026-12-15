@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { CircleCheckBig, ClipboardList, Pencil, Send, Trash2 } from 'lucide-react-native';
 import { ActionButton } from '../../../../../../components/buttons';
 import { Tag } from '../../../../../../components/badges';
@@ -13,12 +13,13 @@ import { HStack } from '../../../../../../components/ui/hstack';
 import { Text } from '../../../../../../components/ui/text';
 import { VStack } from '../../../../../../components/ui/vstack';
 import { ApiError, errorMessage } from '../../../../../../data/api';
-import { useCourse, useQuiz, useQuizActions } from '../../../../../../data/queries';
+import { useQuiz, useQuizActions } from '../../../../../../data/queries';
 import type { Answer, Question, QuizDetail } from '../../../../../../data/types';
 import { dueLabel, formatDateTime, plural, questionKindLabel, scoreLabel } from '../../../../../../domain/format';
 import { isOverdue } from '../../../../../../domain/rules';
 import { limits } from '../../../../../../domain/validation';
 import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
+import { useCourseRoute, useUp } from '../../../../../../navigation/courseRoute';
 
 type Draft = Record<string, { optionIds: string[]; text: string }>;
 
@@ -27,13 +28,11 @@ type Draft = Record<string, { optionIds: string[]; text: string }>;
  * danach sehen sie Ergebnis und Lösungen. Die Kursleitung sieht die Lösungen, bearbeitet und bewertet.
  */
 export default function QuizScreen() {
-  const { id, quizId } = useLocalSearchParams<{ id: string; quizId: string }>();
-  const router = useRouter();
+  const { courseId: id, quizId = '', base, course } = useCourseRoute();
   const quiz = useQuiz(id, quizId);
-  const course = useCourse(id);
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}`));
+  const back = useUp(base);
   const q = quiz.data;
-  const crumbs = useCourseCrumbs(id, { quizId });
+  const crumbs = useCourseCrumbs({ quiz: true });
   return (
     <Screen title={q?.title ?? 'Quiz'} onBack={back} breadcrumbs={crumbs} onRefresh={() => quiz.refetch()} refreshing={quiz.isRefetching}>
       {quiz.isPending ? (
@@ -45,7 +44,7 @@ export default function QuizScreen() {
           <VStack className="gap-4">
             <QuizHeader quiz={q} />
             {q.canManage ? (
-              <ManagerView quiz={q} courseId={id} canEdit={!!course.data?.permissions.canEditContent} onDeleted={back} />
+              <ManagerView quiz={q} courseId={id} base={base} canEdit={!!course.data?.permissions.canEditContent} onDeleted={back} />
             ) : q.mySubmission ? (
               <ResultView quiz={q} />
             ) : q.canSubmit ? (
@@ -228,7 +227,7 @@ function SolvedQuestion({ index, question, answer }: { index: number; question: 
 }
 
 /** Sicht der Kursleitung: Lösungen, Abgaben, Bearbeiten und Löschen. */
-function ManagerView({ quiz, courseId, canEdit, onDeleted }: { quiz: QuizDetail; courseId: string; canEdit: boolean; onDeleted: () => void }) {
+function ManagerView({ quiz, courseId, base, canEdit, onDeleted }: { quiz: QuizDetail; courseId: string; base: string; canEdit: boolean; onDeleted: () => void }) {
   const router = useRouter();
   const actions = useQuizActions(courseId);
   const notify = useNotify();
@@ -239,8 +238,8 @@ function ManagerView({ quiz, courseId, canEdit, onDeleted }: { quiz: QuizDetail;
         Du siehst die richtigen Antworten. Teilnehmende sehen sie erst nach ihrer Abgabe.
       </Banner>
       <HStack className="gap-2 flex-wrap">
-        <ActionButton label="Abgaben und Bewertung" icon={ClipboardList} onPress={() => router.push(`/kurse/${courseId}/quiz/${quiz.id}/abgaben`)} />
-        {canEdit && <ActionButton label="Bearbeiten" icon={Pencil} variant="secondary" onPress={() => router.push(`/kurse/${courseId}/quiz/${quiz.id}/bearbeiten`)} />}
+        <ActionButton label="Abgaben und Bewertung" icon={ClipboardList} onPress={() => router.push(`${base}/quiz/${quiz.id}/abgaben`)} />
+        {canEdit && <ActionButton label="Bearbeiten" icon={Pencil} variant="secondary" onPress={() => router.push(`${base}/quiz/${quiz.id}/bearbeiten`)} />}
         {canEdit && <ActionButton label="Löschen" icon={Trash2} variant="secondary" onPress={() => setConfirmDelete(true)} />}
       </HStack>
       {quiz.questions.map((question, i) => (

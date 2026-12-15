@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronDown, ChevronRight, ChevronUp, Inbox } from 'lucide-react-native';
 import { ActionButton } from '../../../../../../components/buttons';
 import { Tag } from '../../../../../../components/badges';
@@ -19,15 +18,15 @@ import type { QuizDetail, Submission } from '../../../../../../data/types';
 import { formatDateTime, plural, scoreLabel } from '../../../../../../domain/format';
 import { groupSubmissions, type SubmissionGroup } from '../../../../../../domain/submissionGroups';
 import { useCourseCrumbs } from '../../../../../../navigation/crumbs';
+import { useCourseRoute, useUp } from '../../../../../../navigation/courseRoute';
 
 /** Abgaben eines Quiz: Übersicht und Bewertung der Textaufgaben durch die Kursleitung. */
 export default function SubmissionsScreen() {
-  const { id, quizId } = useLocalSearchParams<{ id: string; quizId: string }>();
-  const router = useRouter();
+  const { courseId: id, quizId = '', base } = useCourseRoute();
   const quiz = useQuiz(id, quizId);
   const subs = useQuizSubmissions(id, quizId);
-  const crumbs = useCourseCrumbs(id, { quizId, tail: ['Abgaben'] });
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}/quiz/${quizId}`));
+  const crumbs = useCourseCrumbs({ quiz: true, tail: ['Abgaben'] });
+  const back = useUp(`${base}/quiz/${quizId}`);
   const awaiting = subs.data?.filter((s) => s.status === 'AwaitingReview').length ?? 0;
   return (
     <Screen title={quiz.data ? `Abgaben: ${quiz.data.title}` : 'Abgaben'} onBack={back} breadcrumbs={crumbs} onRefresh={() => subs.refetch()} refreshing={subs.isRefetching}>

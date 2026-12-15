@@ -5,15 +5,17 @@ import { Banner, Screen } from '../../../../../components/Layout';
 import { QuizEditor } from '../../../../../components/quiz/QuizEditor';
 import { useQuizActions } from '../../../../../data/queries';
 import { useCourseCrumbs } from '../../../../../navigation/crumbs';
+import { useCourseRoute, useUp } from '../../../../../navigation/courseRoute';
 
 /** Neues Quiz in einem Abschnitt (?abschnitt=ID). */
 export default function NewQuizScreen() {
-  const { id, abschnitt } = useLocalSearchParams<{ id: string; abschnitt?: string }>();
-  const crumbs = useCourseCrumbs(id, { tail: ['Neues Quiz'] });
+  const { abschnitt } = useLocalSearchParams<{ abschnitt?: string }>();
+  const { courseId: id, base } = useCourseRoute();
+  const crumbs = useCourseCrumbs({ tail: ['Neues Quiz'] });
   const router = useRouter();
   const actions = useQuizActions(id);
   const notify = useNotify();
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/kurse/${id}`));
+  const back = useUp(base);
   return (
     <Screen title="Neues Quiz" onBack={back} breadcrumbs={crumbs}>
       {!abschnitt ? (
@@ -25,7 +27,7 @@ export default function NewQuizScreen() {
           onSubmit={async (input) => {
             const quiz = await actions.create.mutateAsync({ sectionId: abschnitt, input });
             notify('success', 'Quiz angelegt');
-            router.replace(`/kurse/${id}/quiz/${quiz.id}`);
+            router.replace(`${base}/quiz/${quiz.id}`);
           }}
         />
       )}

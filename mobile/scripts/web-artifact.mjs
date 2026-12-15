@@ -1,6 +1,7 @@
 // Bereitet einen Web-Export (npx expo export -p web) für ein privates Claude-Artifact vor
 // (README, Abschnitt 11 „Web-Ansicht“): relative Pfade, Ordner ohne Unterstrich am Anfang
-// (_expo ist dort reserviert) und Start immer unter „/“, weil Expo Router den Pfad als Route liest.
+// (_expo ist dort reserviert) und Start unter „/“ bzw. der zuletzt geöffneten Adresse des Tabs, weil
+// Expo Router den Pfad als Route liest.
 // Aufruf: node scripts/web-artifact.mjs <exportordner>
 import { readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +27,8 @@ html = html
 // Nach den Skript-Tags: deren relative Adressen sind dann schon aufgelöst.
 html = html.replace(
   '</body>',
-  "<script>try{if(location.pathname!=='/')history.replaceState(null,'','/')}catch(e){}</script></body>",
+  // Zuletzt geöffnete Adresse dieses Tabs wiederherstellen (die App merkt sie sich in der Vorschau), sonst „/“.
+  "<script>try{var p=sessionStorage.getItem('dmz-moodle.pfad');history.replaceState(null,'',p&&/^\\/[^/]/.test(p)?p:'/')}catch(e){}</script></body>",
 );
 if (html.includes('"/_expo/')) {
   console.error('absolute Pfade übrig');

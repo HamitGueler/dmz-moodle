@@ -1,15 +1,16 @@
 import type { Crumb } from '../components/Layout';
-import { useCourse, useQuiz } from '../data/queries';
+import { useQuiz } from '../data/queries';
+import { useCourseRoute } from './courseRoute';
 
 /** Pfad „Kurse › Kurs [› Quiz] › …“ für Unterseiten eines Kurses (README, Abschnitt 3 „Adressen“). */
-export function useCourseCrumbs(courseId: string, opts: { quizId?: string; tail?: string[] } = {}): Crumb[] {
-  const course = useCourse(courseId);
-  const quiz = useQuiz(courseId, opts.quizId);
+export function useCourseCrumbs(opts: { quiz?: boolean; tail?: string[] } = {}): Crumb[] {
+  const { courseId, quizId, base, course } = useCourseRoute();
+  const quiz = useQuiz(courseId, opts.quiz ? quizId : undefined);
   const crumbs: Crumb[] = [
     { label: 'Kurse', href: '/kurse' },
-    { label: course.data?.title ?? 'Kurs', href: `/kurse/${courseId}` },
+    { label: course.data?.title ?? 'Kurs', href: base },
   ];
-  if (opts.quizId) crumbs.push({ label: quiz.data?.title ?? 'Quiz', href: `/kurse/${courseId}/quiz/${opts.quizId}` });
+  if (opts.quiz && quizId) crumbs.push({ label: quiz.data?.title ?? 'Quiz', href: `${base}/quiz/${quizId}` });
   for (const t of opts.tail ?? []) crumbs.push({ label: t });
   return crumbs;
 }

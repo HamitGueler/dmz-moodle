@@ -45,7 +45,7 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Kurse anlegen, bearbeiten, veröffentlichen, archivieren, löschen; Abschnitte (Themen/Wochen) | ✅ |
 | Einschreibung per Kursschlüssel oder durch die Lehrkraft (mit Namensvorschlägen); Kurs verlassen; „Kurs beitreten“ für alle Rollen | ✅ (Link folgt) |
 | Kreise (z. B. Brüderkreis, Schwesternkreis); ein Kurs gehört zu keinem, einem oder mehreren Kreisen; Zugang nur über den Kreis oder den Kursschlüssel | ✅ |
-| Kursliste und Startseite getrennt nach „Ich leite“, „Mein Kreis“ und „Weitere Kurse“ | ✅ |
+| Kursübersicht als Startseite mit Reitern „Ich leite“, „Mein Kreis“, „Weitere Kurse“ (alle Rollen), Kacheln oder Liste | ✅ |
 | Kurs kopieren (z. B. gleicher Kurs für mehrere Kreise), mit Material und Quizzen ohne Abgaben | ✅ |
 | Kursbanner: Farbe aus der Palette oder eigenes Bild | ✅ |
 | Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
@@ -80,18 +80,28 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
 - **Logo:** das DMZ-Berlin-Zeichen, je Plattform angepasst (README-Vorbild DMZ Finanzen):
   App-Icon auf Marineblau, Adaptive Icon für Android mit Sicherheitsabstand, Splash, Favicon,
   großes Zeichen auf der Anmeldung. Erzeugt aus `src/brand/logo.ts` mit `npm run icons`.
-- **Navigation:** am Handy Tab-Leiste unten (Start, Kurse, Verwaltung für Lehrkräfte und Admins,
-  Profil), ab 900 px Seitenleiste links. Erneutes Tippen auf einen aktiven Bereich führt zu dessen Start.
-  In der Seitenleiste klappt „Kurse“ auf: „Ich leite“ (Lehrkräfte), „Kreis: Name“ und „Weitere Kurse“
-  (per Schlüssel), je bis 8 Kurse und „Alle anzeigen“.
-- **Adressen (HG, 14.12.2026):** jede Ansicht hat eine eigene URL mit IDs, Zurück und Neuladen
-  funktionieren, Links lassen sich teilen: `/kurse?ansicht=leite|kreis|weitere|alle`, `/kurse/{id}`,
-  `/kurse/{id}/teilnehmende`, `/kurse/{id}/quiz/{quizId}[/abgaben]`, `/verwaltung/kreise[/{kreisId}]`,
+- **Navigation (HG, 15.12.2026):** am Handy Tab-Leiste unten (Kurse, Verwaltung für Lehrkräfte und
+  Admins, Profil), ab 900 px Seitenleiste links. Startseite und Kursübersicht sind eine Seite (`/kurse`,
+  `/` leitet dorthin): Begrüßung, „Weiter lernen“ bzw. „Zuletzt bearbeitet“, Reiter, Suche, Statusfilter.
+  Reiter für alle Rollen „Mein Kreis“ und „Weitere Kurse“, Lehrkräfte und Admins zusätzlich „Ich leite“,
+  Admins „Alle Kurse“ (ihr Standard). Am Handy sind drei und mehr Reiter waagerecht wischbar.
+  Umschalter **Kacheln/Liste** neben dem Statusfilter; die Wahl bleibt auf dem Gerät gespeichert.
+  In der Seitenleiste klappt „Kurse“ auf: Gruppen „Ich leite“, „Kreis: Name“ und „Weitere Kurse“, jede
+  einzeln auf- und zuklappbar und anfangs zu. Die Gruppe des geöffneten Kurses klappt von selbst auf, der
+  Kurs ist markiert (`aria-current`). Je Gruppe bis 8 Kurse und „Alle anzeigen“.
+- **Adressen (HG, 15.12.2026):** jede Ansicht hat eine eigene URL, Zurück und Neuladen funktionieren,
+  Links lassen sich teilen. Kurse stehen mit Name und ID in der Adresse: `/kurse/{name}-{id}`, z. B.
+  `/kurse/tajwid-fuer-anfaenger-3f2a9c1e-…` (Name klein, Umlaute ausgeschrieben, `src/domain/paths.ts`).
+  Maßgeblich ist die ID: `/kurse/{id}` allein oder ein alter Name nach dem Umbenennen öffnen denselben Kurs,
+  die Adresse wird auf den aktuellen Namen umgeschrieben. Weitere Adressen: `/kurse?ansicht=leite|kreis|weitere|alle`,
+  `/kurse/{name}-{id}/teilnehmende`, `/kurse/{name}-{id}/quiz/{quizId}[/abgaben]`, `/verwaltung/kreise[/{kreisId}]`,
   `/verwaltung/konten`, `/verwaltung/fehlerprotokoll`. Tabs sind Routen, keine versteckten Zustände.
   Ab 900 px zeigt ein Pfad über dem Titel, wo man ist (z. B. „Kurse › Tajwid › Teilnehmende“); Kurskarten,
-  Kurse in der Seitenleiste und Pfadteile sind echte Links (Mittelklick, neuer Tab). Kursreiter: Schüler·innen
-  sehen immer „Mein Kreis“ und „Weitere Kurse“; Lehrkräfte „Ich leite“ und die anderen nur, wenn sie Kurse
-  enthalten; Admins starten bei „Alle Kurse“. Ein einzelner Reiter wird nicht angezeigt.
+  Kurse in der Seitenleiste und Pfadteile sind echte Links (Mittelklick, neuer Tab).
+- **Zurück-Pfeil:** führt immer zur übergeordneten Seite (Kurs → Kursübersicht, Quiz → Kurs, Abgaben → Quiz),
+  nicht durch den Verlauf zuletzt besuchter Kurse. Der Zurück-Knopf des Browsers bleibt der Verlauf.
+- **Web-Vorschau als Artifact:** dort zeigt die Adresszeile die Artifact-Adresse. Die Seitenleiste nennt darum
+  in der Vorschau die App-Adresse („Adresse: /kurse/…“), und Neuladen bleibt im selben Tab auf der Seite.
 - **Baustand:** Seitenleiste und Profil zeigen „Stand …“ (`EXPO_PUBLIC_BUILD`, z. B. Commit und Zeit), damit
   klar ist, welche Version läuft.
 - **Layout:** Inhalte höchstens 1200 px breit, Seitenleiste 264 px; Kurskarten im Raster (1 bis 3
@@ -228,7 +238,7 @@ infra/    (folgt) Bicep für Azure.
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/app` | Routen (Expo Router): `(auth)` Anmeldung/Registrierung, `(app)` Start, Kurse, Verwaltung, Profil |
+| `src/app` | Routen (Expo Router): `(auth)` Anmeldung/Registrierung, `(app)` Kurse (zugleich Startseite), Verwaltung, Profil |
 | `src/theme` | Designsystem: Farben, Abstände, Breakpoints, Hooks |
 | `src/domain` | Regeln, Validierung, Formatierung; ohne UI, voll getestet |
 | `src/data` | API-Client (Zeitlimit, Wiederholung, deutsche Fehlertexte), Query-Hooks, Vorschau-Server |
@@ -418,6 +428,7 @@ Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-mo
 | Ablauftests: ganze App mit Expo Router, bedient über Texte und Screenreader-Namen | jest-expo + Testing Library | `mobile/src/__flows__` |
 | Web-E2E: echte App im Browser gegen echtes Backend, Desktop und Handy | Playwright | `mobile/e2e` |
 | Layout-Wächter: alle Hauptansichten je Rolle bei 1280 px, 1000 px und Handy; nichts ragt aus dem Fenster, kein Text abgeschnitten | Playwright | `mobile/e2e/layout.spec.ts` |
+| Navigation: Kursadresse mit Name und ID (Direktaufruf, Neuladen, reine ID), Zurück-Pfeil, Seitenleiste auf/zu, Reiter, Kacheln/Liste | Playwright | `mobile/e2e/navigation.spec.ts` |
 | Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
 | API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |
 

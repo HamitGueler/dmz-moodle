@@ -22,7 +22,7 @@ export function quizState(q: QuizSummary, now: Date = new Date()): { label: stri
 }
 
 /** Quizze eines Abschnitts: Karte je Quiz; Verwaltende sehen Abgaben und können neue Quizze anlegen. */
-export function QuizList({ courseId, section, manage, editable }: { courseId: string; section: Section; manage: boolean; editable: boolean }) {
+export function QuizList({ base, section, manage, editable }: { base: string; section: Section; manage: boolean; editable: boolean }) {
   const router = useRouter();
   const quizzes = section.quizzes ?? [];
   if (quizzes.length === 0 && !editable) return null;
@@ -34,7 +34,7 @@ export function QuizList({ courseId, section, manage, editable }: { courseId: st
         return (
           <Pressable
             key={q.id}
-            onPress={() => router.push(`/kurse/${courseId}/quiz/${q.id}`)}
+            onPress={() => router.push(`${base}/quiz/${q.id}`)}
             accessibilityRole="button"
             accessibilityLabel={`Quiz ${q.title}, ${meta}, ${manage ? `${q.submissionCount ?? 0} Abgaben` : state.label}`}
             className="min-h-14 px-3 py-3 rounded-xl border border-outline-200 bg-background-0 flex-row items-center gap-3 data-[hover=true]:border-outline-300 data-[focus-visible=true]:border-primary-500"
@@ -71,7 +71,7 @@ export function QuizList({ courseId, section, manage, editable }: { courseId: st
           variant="secondary"
           size="md"
           className="self-start"
-          onPress={() => router.push(`/kurse/${courseId}/quiz/neu?abschnitt=${section.id}`)}
+          onPress={() => router.push(`${base}/quiz/neu?abschnitt=${section.id}`)}
         />
       )}
     </VStack>

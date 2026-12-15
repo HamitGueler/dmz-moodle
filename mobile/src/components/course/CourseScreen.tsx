@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Archive, ArchiveRestore, Copy, Pencil, Send, Trash2, Undo2 } from 'lucide-react-native';
 import { ActionMenu, type MenuAction } from '../ActionMenu';
 import { ActionButton } from '../buttons';
@@ -14,10 +14,11 @@ import { ErrorState, LoadingList } from '../states';
 import { HStack } from '../ui/hstack';
 import { useUser } from '../../auth/session';
 import { ApiError, errorMessage } from '../../data/api';
-import { useCourse, useCourseActions } from '../../data/queries';
+import { useCourseActions } from '../../data/queries';
 import type { CourseDetail, CourseStatus } from '../../data/types';
 import { useIsWide } from '../../theme/useLayout';
-import { useCleanUrl } from '../../navigation/useCleanUrl';
+import { useCourseRoute, useUp } from '../../navigation/courseRoute';
+import { coursePath } from '../../domain/paths';
 
 type Pending = { kind: 'status'; status: CourseStatus; title: string; message: string; confirm: string } | { kind: 'delete' } | { kind: 'copy' } | null;
 type Action = MenuAction & { primary?: boolean };
@@ -29,16 +30,14 @@ export type CourseTab = 'inhalte' | 'teilnehmende';
  * (/kurse/{id}/teilnehmende). Jeder Reiter hat seine eigene Adresse (README, Abschnitt 3 „Navigation“).
  */
 export function CourseScreen({ tab }: { tab: CourseTab }) {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  useCleanUrl({ id });
+  const { course, base } = useCourseRoute();
   const router = useRouter();
   const user = useUser();
   const notify = useNotify();
-  const course = useCourse(id);
   const actions = useCourseActions(course.data);
   const [pending, setPending] = useState<Pending>(null);
   const wide = useIsWide();
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/kurse'));
+  const back = useUp('/kurse');
 
   const c = course.data;
   const runStatus = async (status: CourseStatus, success: string) => {
@@ -56,7 +55,7 @@ export function CourseScreen({ tab }: { tab: CourseTab }) {
       onBack={back}
       breadcrumbs={[
         { label: 'Kurse', href: '/kurse' },
-        { label: c?.title ?? 'Kurs', href: `/kurse/${id}` },
+        { label: c?.title ?? 'Kurs', href: base },
         ...(tab === 'teilnehmende' ? [{ label: 'Teilnehmende' }] : []),
       ]}
       narrow={false} onRefresh={() => course.refetch()} refreshing={course.isRefetching}>
@@ -82,7 +81,7 @@ export function CourseScreen({ tab }: { tab: CourseTab }) {
                 { value: 'teilnehmende', label: 'Teilnehmende' },
               ]}
               value={tab}
-              onChange={(t: CourseTab) => router.replace(t === 'inhalte' ? `/kurse/${c.id}` : `/kurse/${c.id}/teilnehmende`)}
+              onChange={(t: CourseTab) => router.replace(t === 'inhalte' ? base : `${base}/teilnehmende`)}
             />
             {tab === 'inhalte' ? (
               <SectionList course={c} actions={actions} />
@@ -106,7 +105,7 @@ export function CourseScreen({ tab }: { tab: CourseTab }) {
               onCopy={async (input) => {
                 const copy = await actions.copy.mutateAsync(input);
                 notify('success', 'Kopie angelegt', 'Die Kopie ist ein Entwurf.');
-                router.push(`/kurse/${copy.id}`);
+                router.push(coursePath(copy));
               }}
             />
             )}
@@ -137,7 +136,7 @@ export function CourseScreen({ tab }: { tab: CourseTab }) {
 /** Verwaltungsaktionen je nach Status; die erste mit primary ist am Handy sichtbar, der Rest unter „Mehr“. */
 function courseActions(
   c: CourseDetail,
-  router: { push: (href: `/kurse/${string}/bearbeiten`) => void },
+  router: { push: (href: `/kurse/${string}`) => void },
   runStatus: (status: CourseStatus, success: string) => void,
   setPending: (p: Pending) => void,
 ): Action[] {
@@ -149,7 +148,7 @@ function courseActions(
       primary: true,
       onPress: () => setPending({ kind: 'status', status: 'Published', title: 'Kurs veröffentlichen?', message: 'Die Zielgruppe sieht den Kurs danach, und der Kursschlüssel funktioniert.', confirm: 'Veröffentlichen' }),
     });
-  if (c.permissions.canEditContent) list.push({ label: 'Bearbeiten', icon: Pencil, primary: c.status !== 'Draft', onPress: () => router.push(`/kurse/${c.id}/bearbeiten`) });
+  if (c.permissions.canEditContent) list.push({ label: 'Bearbeiten', icon: Pencil, primary: c.status !== 'Draft', onPress: () => router.push(`${coursePath(c)}/bearbeiten`) });
   if (c.permissions.canCopy) list.push({ label: 'Kopieren', icon: Copy, onPress: () => setPending({ kind: 'copy' }) });
   if (c.status === 'Published') {
     list.push({ label: 'Zurück zu Entwurf', icon: Undo2, onPress: () => runStatus('Draft', 'Kurs ist wieder ein Entwurf') });

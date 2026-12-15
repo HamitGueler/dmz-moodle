@@ -3,11 +3,13 @@ import { useRouter } from 'expo-router';
 import { CourseForm } from '../../../components/CourseForm';
 import { Banner, Screen } from '../../../components/Layout';
 import { useCreateCourse } from '../../../data/queries';
+import { coursePath } from '../../../domain/paths';
+import { useUp } from '../../../navigation/courseRoute';
 
 export default function NewCourseScreen() {
   const router = useRouter();
   const create = useCreateCourse();
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/kurse'));
+  const back = useUp('/kurse');
   return (
     <Screen title="Neuer Kurs" onBack={back} breadcrumbs={[{ label: 'Kurse', href: '/kurse' }, { label: 'Neuer Kurs' }]}>
       <Banner tone="info">Neue Kurse starten als Entwurf. Teilnehmende sehen sie erst nach dem Veröffentlichen.</Banner>
@@ -16,7 +18,7 @@ export default function NewCourseScreen() {
         onCancel={back}
         onSubmit={async (input) => {
           const course = await create.mutateAsync(input);
-          router.replace(`/kurse/${course.id}`);
+          router.replace(coursePath(course));
         }}
       />
     </Screen>

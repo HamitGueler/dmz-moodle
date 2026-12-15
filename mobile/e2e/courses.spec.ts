@@ -28,7 +28,7 @@ test('Lehrkraft legt einen Kurs an, Schüler·in tritt mit dem Kursschlüssel be
   await tap(page, 'Kurs beitreten');
   await page.getByLabel('Kursschlüssel').fill(key.toLowerCase());
   await tap(page, 'Beitreten');
-  await expect(page.getByText(title).first()).toBeVisible();
+  await expect(page.getByText(title).filter({ visible: true }).first()).toBeVisible();
 });
 
 test('Falsche Anmeldedaten zeigen eine verständliche Meldung', async ({ page }) => {

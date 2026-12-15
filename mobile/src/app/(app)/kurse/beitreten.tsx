@@ -10,6 +10,7 @@ import { Text } from '../../../components/ui/text';
 import { errorMessage } from '../../../data/api';
 import { isPreview } from '../../../data/config';
 import { useEnroll } from '../../../data/queries';
+import { useUp } from '../../../navigation/courseRoute';
 import { formatEnrollmentKey, limits, normalizeEnrollmentKey } from '../../../domain/validation';
 
 /** Kurs beitreten per Schlüssel; über einen Link (…/kurse/beitreten?schluessel=K7QM4XPA) vorausgefüllt. */
@@ -19,7 +20,7 @@ export default function JoinCourseScreen() {
   const [key, setKey] = useState(params.schluessel ? formatEnrollmentKey(normalizeEnrollmentKey(params.schluessel)) : '');
   const [error, setError] = useState<string | null>(null);
   const enroll = useEnroll();
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/kurse'));
+  const back = useUp('/kurse');
 
   const submit = async () => {
     const normalized = normalizeEnrollmentKey(key);
@@ -30,7 +31,7 @@ export default function JoinCourseScreen() {
     setError(null);
     try {
       const result = await enroll.mutateAsync(normalized);
-      router.replace(`/kurse/${result.courseId}`);
+      router.replace(`/kurse/${result.courseId}`); // Name folgt beim Laden
     } catch (e) {
       setError(errorMessage(e));
     }

@@ -2,8 +2,9 @@ import { ScrollView, StyleSheet } from 'react-native';
 import React, { useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { BookOpen, ChevronDown, ChevronRight, House, LucideIcon, ShieldCheck, UserRound } from 'lucide-react-native';
+import { BookOpen, ChevronDown, ChevronRight, LucideIcon, ShieldCheck, UserRound } from 'lucide-react-native';
 import { CourseNavTree } from './CourseNavTree';
+import { PreviewAddress } from './PreviewAddress';
 import { AppLogo } from '../components/AppLogo';
 import { HStack } from '../components/ui/hstack';
 import { Icon } from '../components/ui/icon';
@@ -21,7 +22,6 @@ import { BUILD } from '../data/config';
  * Seitenleiste ab Laptop-Breite. Dieselben Einträge; „Verwaltung“ nur für Admins.
  */
 export const tabMeta: Record<string, { label: string; icon: LucideIcon }> = {
-  index: { label: 'Start', icon: House },
   kurse: { label: 'Kurse', icon: BookOpen },
   verwaltung: { label: 'Verwaltung', icon: ShieldCheck },
   profil: { label: 'Profil', icon: UserRound },
@@ -138,6 +138,7 @@ export function SideBar(props: BottomTabBarProps) {
           <Text bold size="sm" className="text-typography-900" numberOfLines={1}>{user.displayName}</Text>
           <Text size="xs" className="text-typography-500" numberOfLines={1}>{roleLabel[user.role]}</Text>
           <Text size="2xs" className="text-typography-400" numberOfLines={1} accessibilityLabel={`Stand ${BUILD}`}>Stand {BUILD}</Text>
+          <PreviewAddress />
         </VStack>
       </HStack>
     </VStack>

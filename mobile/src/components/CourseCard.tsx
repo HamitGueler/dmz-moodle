@@ -1,7 +1,8 @@
 import { Link } from 'expo-router';
+import { coursePath } from '../domain/paths';
 import React from 'react';
 import { Animated, ImageBackground, View } from 'react-native';
-import { BookOpen, GraduationCap, Users } from 'lucide-react-native';
+import { BookOpen, ChevronRight, GraduationCap, Users } from 'lucide-react-native';
 import type { CourseSummary } from '../data/types';
 import { bannerColor, courseRoleLabel, plural } from '../domain/format';
 import { brand } from '../theme';
@@ -15,10 +16,9 @@ import { Text } from './ui/text';
 import { VStack } from './ui/vstack';
 
 /**
- * Kurskarte für Übersicht und Startseite: farbiger Kopf (feste Farbe je Kurs) mit Initial,
- * Titel, Kurzbeschreibung, Lehrkräfte und Zahlen. Die ganze Karte ist ein Knopf.
+ * Kurskarte (Ansicht „Kacheln“): farbiger Kopf (Farbe oder Bild des Kurses) mit Initial, Titel,
+ * Kurzbeschreibung, Lehrkräfte und Zahlen. Im Web ein echter Link auf /kurse/{name}-{id}.
  */
-/** Kurskarte; im Web ein echter Link auf /kurse/{id} (Mittelklick, „In neuem Tab öffnen“, teilbar). */
 export function CourseCard({ course }: { course: CourseSummary }) {
   const press = usePressScale('card');
   const accent = bannerColor(course);
@@ -26,7 +26,7 @@ export function CourseCard({ course }: { course: CourseSummary }) {
   const label = `${course.title}, ${course.teachers.join(', ') || 'ohne Lehrkraft'}${course.status !== 'Published' ? ', ' + (course.status === 'Draft' ? 'Entwurf' : 'archiviert') : ''}`;
   return (
     <Animated.View style={[press.style, { flex: 1 }]}>
-      <Link href={`/kurse/${course.id}`} asChild>
+      <Link href={coursePath(course)} asChild>
       <Pressable
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
@@ -84,6 +84,48 @@ export function CourseCard({ course }: { course: CourseSummary }) {
       </Pressable>
       </Link>
     </Animated.View>
+  );
+}
+
+/** Kurszeile (Ansicht „Liste“): Farbpunkt, Titel, Lehrkräfte, Zahlen und Etiketten in einer Zeile. */
+export function CourseRow({ course, wide }: { course: CourseSummary; wide: boolean }) {
+  const label = `${course.title}, ${course.teachers.join(', ') || 'ohne Lehrkraft'}${course.status !== 'Published' ? ', ' + (course.status === 'Draft' ? 'Entwurf' : 'archiviert') : ''}`;
+  const meta = [course.teachers.join(', ') || 'Keine Lehrkraft', plural(course.sectionCount, 'Abschnitt', 'Abschnitte'), plural(course.studentCount, 'Teilnehmende·r', 'Teilnehmende')];
+  return (
+    <Link href={coursePath(course)} asChild>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={label}
+        className={`flex-row items-center gap-3 px-4 ${wide ? 'min-h-14 py-2.5' : 'min-h-16 py-3'} bg-background-0 data-[hover=true]:bg-secondary-50 data-[focus-visible=true]:bg-secondary-100`}
+      >
+        <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: bannerColor(course), alignItems: 'center', justifyContent: 'center' }}>
+          <Text bold size="sm" style={{ color: brand.onSurface }}>{course.title.trim().charAt(0).toUpperCase()}</Text>
+        </View>
+        <VStack className="flex-1 min-w-0 gap-0.5">
+          <Text bold numberOfLines={1} className="text-typography-900">{course.title}</Text>
+          <Text size="xs" numberOfLines={1} className="text-typography-500">{wide ? meta.join(' · ') : meta[0]}</Text>
+        </VStack>
+        <HStack className="gap-1 items-center shrink-0">
+          {wide && <AudienceTag course={course} />}
+          {course.status !== 'Published' && <StatusBadge status={course.status} />}
+          {course.myRole === 'Teacher' && <Tag label={courseRoleLabel.Teacher} tone="accent" />}
+        </HStack>
+        <Icon as={ChevronRight} size="sm" className="text-typography-400" />
+      </Pressable>
+    </Link>
+  );
+}
+
+/** Liste: Zeilen in einer Karte, durch Linien getrennt. */
+export function CourseList({ children }: { children: React.ReactNode[] }) {
+  return (
+    <VStack className="rounded-xl border border-outline-200 overflow-hidden bg-background-0" accessibilityRole="list">
+      {children.map((child, i) => (
+        <View key={i} style={i > 0 ? { borderTopWidth: 1 } : undefined} className="border-outline-100">
+          {child}
+        </View>
+      ))}
+    </VStack>
   );
 }
 

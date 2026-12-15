@@ -46,9 +46,9 @@ describe('Kurse als Lehrkraft und Schüler·in', () => {
     await startApp();
     await loginAs('schueler');
     await screen.findAllByText('Tajwid für Anfänger');
-    // Startseite getrennt nach eigenem Kreis und weiteren Kursen; „für alle“ gibt es nicht mehr.
-    expect(await screen.findByText('Mein Kreis: Schwesternkreis')).toBeTruthy();
-    expect(screen.getByText('Weitere Kurse')).toBeTruthy();
+    // Startseite = Kursübersicht mit den Reitern „Mein Kreis“ und „Weitere Kurse“; „für alle“ gibt es nicht mehr.
+    expect(await screen.findByLabelText(/^Mein Kreis \(\d+\)$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Weitere Kurse \(\d+\)$/)).toBeTruthy();
     expect(screen.queryByText('Für alle')).toBeNull();
     expect(screen.getAllByText('Die Krone der Braut').length).toBeGreaterThan(0);
     expect(screen.queryByText('Usul al-Fiqh')).toBeNull();

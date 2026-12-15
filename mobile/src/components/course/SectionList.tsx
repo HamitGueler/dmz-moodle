@@ -15,6 +15,7 @@ import { Icon } from '../ui/icon';
 import { Pressable } from '../ui/pressable';
 import { MaterialList } from './MaterialList';
 import { QuizList } from '../quiz/QuizList';
+import { coursePath } from '../../domain/paths';
 import { errorMessage } from '../../data/api';
 import type { CourseDetail, Section } from '../../data/types';
 import type { useCourseActions } from '../../data/queries';
@@ -108,7 +109,7 @@ export function SectionList({ course, actions }: { course: CourseDetail; actions
                 <VStack className={`gap-1 ${editable ? 'pl-10' : 'pl-7'}`}>
                   {!!s.summary && <Text size="sm" className="text-typography-600">{s.summary}</Text>}
                   <MaterialList courseId={course.id} section={s} editable={editable} actions={actions} />
-                  <QuizList courseId={course.id} section={s} manage={course.permissions.canManage} editable={editable} />
+                  <QuizList base={coursePath(course)} section={s} manage={course.permissions.canManage} editable={editable} />
                 </VStack>
               )}
             </Panel>

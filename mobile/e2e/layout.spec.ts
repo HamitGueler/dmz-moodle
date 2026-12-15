@@ -45,13 +45,13 @@ async function check(page: Page, path: string) {
 async function firstCourse(page: Page) {
   await page.goto('/kurse');
   await page.waitForLoadState('networkidle');
-  return page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? '').find((h) => /^\/kurse\/[0-9a-f-]{36}$/.test(h)));
+  return page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? '').find((h) => /^\/kurse\/(?:[a-z0-9-]+-)?[0-9a-f]{8}-[0-9a-f-]{27}$/.test(h)));
 }
 
 const roles = {
-  schueler: ['/', '/kurse', '/kurse?ansicht=weitere', '/kurse/beitreten', '/profil'],
-  lehrer: ['/', '/kurse', '/kurse/neu', '/verwaltung/kreise', '/profil'],
-  admin: ['/', '/kurse', '/verwaltung/kreise', '/verwaltung/konten', '/verwaltung/fehlerprotokoll'],
+  schueler: ['/kurse', '/kurse?ansicht=weitere', '/kurse/beitreten', '/profil'],
+  lehrer: ['/kurse', '/kurse?ansicht=kreis', '/kurse/neu', '/verwaltung/kreise', '/profil'],
+  admin: ['/kurse', '/kurse?ansicht=leite', '/verwaltung/kreise', '/verwaltung/konten', '/verwaltung/fehlerprotokoll'],
 } as const;
 
 for (const narrow of [false, true]) {

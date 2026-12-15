@@ -48,7 +48,7 @@ Bestätigt von HG am 14.12.2026. Häkchen = im Code vorhanden und durch Tests ab
 | Kursübersicht als Startseite mit Reitern „Ich leite“, „Mein Kreis“, „Weitere Kurse“ (alle Rollen), Kacheln oder Liste | ✅ |
 | Kurs kopieren (z. B. gleicher Kurs für mehrere Kreise), mit Material und Quizzen ohne Abgaben | ✅ |
 | Kursbanner: Farbe aus der Palette oder eigenes Bild | ✅ |
-| Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
+| Material: Markdown-Texte mit Editor und Vorschau, Links, Datei-Upload; Bilder und PDFs in der Vorschau (PDF zum Blättern), Herunterladen | ✅ (lokaler Speicher; Blob Storage mit Deployment) |
 | Quizze je Abschnitt: Single Choice, Multiple Choice, Wahr/Falsch, Textaufgabe; Pflicht oder freiwillig; mit oder ohne Frist; automatische und manuelle Bewertung | ✅ |
 | Quizfragen Lückentext und Zuordnung | ○ |
 | Aufgaben mit Frist, Datei- oder Textabgabe, Note und Feedback | ○ |
@@ -115,6 +115,11 @@ Datenschutz für Minderjährige mit Löschrecht · geringe Kosten.
   Keine Pfeil-Schaltflächen mehr.
 - **Material:** kompakte Zeilen; Dateien mit Typ-Kennung (z. B. „PDF“) und „Öffnen“ statt großer
   Einbettung; lange Texte gekürzt mit „Weiterlesen“.
+- **Datei-Vorschau (HG, 15.12.2026):** Klick auf ein Bild oder PDF öffnet eine dunkle Vollbild-Vorschau mit
+  Titel, Dateiname und „Herunterladen“. Bilder passen sich ins Fenster ein. PDFs werden seitenweise gezeigt
+  (pdf.js im Web, als Modul aus `public/pdfjs`, kopiert von `scripts/copy-pdfjs.mjs` nach `npm install`):
+  Pfeile, Tastatur ← → und „Seite 2 von 5“. In der App öffnen PDFs im Systembetrachter. Andere Dateien:
+  Herunterladen bzw. Öffnen. Je Zeile Symbolknöpfe „ansehen“ und „herunterladen“.
 - **Zustände:** jede Ansicht hat Lade- (Skelett), Leer- (mit nächster Aktion) und Fehlerzustand
   (mit „Erneut versuchen“). Ist der Server beim Start nicht erreichbar (z. B. Kaltstart in Azure), bleibt
   die Anmeldung erhalten und die App zeigt „Server nicht erreichbar“ mit „Erneut versuchen“. Keine stillen Fehler; Erfolg und Fehler als kurze Meldung.
@@ -428,6 +433,7 @@ Ergebnis liegt nach jedem Lauf von „Web-Ansicht“ im Actions-Artefakt `dmz-mo
 | Ablauftests: ganze App mit Expo Router, bedient über Texte und Screenreader-Namen | jest-expo + Testing Library | `mobile/src/__flows__` |
 | Web-E2E: echte App im Browser gegen echtes Backend, Desktop und Handy | Playwright | `mobile/e2e` |
 | Layout-Wächter: alle Hauptansichten je Rolle bei 1280 px, 1000 px und Handy; nichts ragt aus dem Fenster, kein Text abgeschnitten | Playwright | `mobile/e2e/layout.spec.ts` |
+| Material: PDF hochladen, in der Vorschau blättern, herunterladen | Playwright | `mobile/e2e/material.spec.ts` |
 | Navigation: Kursadresse mit Name und ID (Direktaufruf, Neuladen, reine ID), Zurück-Pfeil, Seitenleiste auf/zu, Reiter, Kacheln/Liste | Playwright | `mobile/e2e/navigation.spec.ts` |
 | Domain (Backend) | xUnit | `backend/DmzMoodle.Tests/Unit` |
 | API-Integration (Rechte, Validierung, 409) | xUnit + WebApplicationFactory + SQLite | `backend/DmzMoodle.Tests/Integration` |

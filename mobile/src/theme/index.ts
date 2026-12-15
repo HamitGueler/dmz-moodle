@@ -77,6 +77,8 @@ export const brand = {
   /** Abdunklung über Bannerbildern (weiße Schrift bleibt lesbar). */
   scrim: 'rgba(20,28,34,0.55)',
   onSurfaceMuted: palette.typography[100],
+  /** Hintergrund der Datei-Vorschau (Bilder und PDF-Seiten kommen auf Dunkel am besten zur Geltung). */
+  viewer: 'rgba(20,28,34,0.94)',
 } as const;
 
 /**

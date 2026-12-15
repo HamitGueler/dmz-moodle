@@ -61,8 +61,11 @@ export function defaultMessage(status: number): string {
 }
 
 /** Lesbarer Fehlertext für die Oberfläche. */
+/** Fehler mit einer Meldung, die so angezeigt werden darf (z. B. „Die PDF-Datei ist beschädigt“). */
+export class UserFacingError extends Error {}
+
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof ApiError || error instanceof UserFacingError) return error.message;
   return 'Unerwarteter Fehler. Bitte erneut versuchen.';
 }
 

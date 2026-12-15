@@ -22,6 +22,7 @@ import {
 } from '../../domain/validation';
 import { courseAccents } from '../../domain/format';
 import type { Answer, Circle, CircleMember, CircleRef, ClientErrorEntry, CourseAudience, CourseDetail, CourseRole, CourseStatus, CourseSummary, Material, MaterialKind, Member, Question, QuestionKind, QuizDetail, QuizSummary, Section, Submission, User, UserRole } from '../types';
+import { sampleImage, sampleImageSize, samplePdf, samplePdfSize } from './sampleFiles';
 
 /**
  * Vorschau-Server (README, Abschnitt 11 „Vorschau“): beantwortet die API-Aufrufe direkt in der
@@ -46,7 +47,7 @@ type Membership = { courseId: string; userId: string; role: CourseRole; joinedAt
 type State = { users: StoredUser[]; courses: StoredCourse[]; members: Membership[]; circles: Circle[]; communityCode: string; clientErrors: ClientErrorEntry[] };
 
 // v3: Quizze, Kursbanner und Fehlerprotokoll. Ältere Vorschaudaten werden verworfen.
-const STORAGE_KEY = 'dmz-moodle-vorschau-v5';
+const STORAGE_KEY = 'dmz-moodle-vorschau-v6';
 const now = () => new Date().toISOString();
 const uid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((Math.random() * 16) | (c === 'x' ? 0 : 8)).toString(16));
 const version = () => `"${uid().replace(/-/g, '')}"`;
@@ -73,6 +74,9 @@ function seed(): State {
   const material = (kind: MaterialKind, title: string, position: number, content: { body?: string; url?: string }): StoredMaterial => ({
     id: uid(), kind, title, body: content.body ?? null, url: content.url ?? null, fileName: null, contentType: null, size: null, position, updatedAt: t, version: version(),
   });
+  const file = (title: string, position: number, fileName: string, contentType: string, size: number, fileUrl: string): StoredMaterial => ({
+    id: uid(), kind: 'File', title, body: null, url: null, fileName, contentType, size, position, updatedAt: t, version: version(), fileUrl,
+  });
   const section = (title: string, summary: string, position: number, visible = true, materials: StoredMaterial[] = [], quizzes: StoredQuiz[] = []): StoredSection => ({ id: uid(), title, summary, position, visible, version: version(), materials, quizzes });
   const option = (text: string, isCorrect = false) => ({ id: uid(), text, isCorrect });
   const question = (kind: QuestionKind, prompt: string, points: number, options: { id: string; text: string; isCorrect: boolean }[] = [], sampleAnswer: string | null = null): StoredQuestion => ({ id: uid(), kind, prompt, points, options, sampleAnswer });
@@ -98,6 +102,8 @@ function seed(): State {
     ]),
     section('Woche 1: Makharidsch', 'Artikulationsstellen der arabischen Buchstaben.', 1, true, [
       material('Text', 'Die fünf Bereiche', 0, { body: '1. Der Mundraum (*al-Dschauf*)\n2. Der Rachen (*al-Halq*)\n3. Die Zunge (*al-Lisan*)\n4. Die Lippen (*asch-Schafatan*)\n5. Die Nase (*al-Chaischum*)' }),
+      file('Arbeitsblatt Woche 1', 1, 'arbeitsblatt-woche-1.pdf', 'application/pdf', samplePdfSize, samplePdf),
+      file('Übersicht als Bild', 2, 'makharidsch-uebersicht.png', 'image/png', sampleImageSize, sampleImage),
     ], [makharidschQuiz]),
     section('Woche 2: Nun Sakina und Tanwin', 'Izhar, Idgham, Iqlab und Ikhfa.', 2),
     section('Woche 3: Madd', 'Natürliche und abgeleitete Dehnungen.', 3, false),

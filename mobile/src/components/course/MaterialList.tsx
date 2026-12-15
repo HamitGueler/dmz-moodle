@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
-import { ChevronDown, ChevronUp, ExternalLink, FileAudio, FileImage, FileText, FileVideo, Link2, NotebookPen, Paperclip, Pencil, Trash2, Upload } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Download, Eye, ExternalLink, FileAudio, FileImage, FileText, FileVideo, Link2, NotebookPen, Paperclip, Pencil, Trash2, Upload } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { ActionButton, IconButton } from '../buttons';
 import { RowActions } from '../ActionMenu';
@@ -16,6 +16,9 @@ import { Icon } from '../ui/icon';
 import { Text } from '../ui/text';
 import { VStack } from '../ui/vstack';
 import { MarkdownEditor } from './MarkdownEditor';
+import { FilePreview, previewKind } from './FilePreview';
+import { Platform } from 'react-native';
+import { downloadFile } from '../../data/pdf';
 import { errorMessage } from '../../data/api';
 import { openUrl } from '../../data/openUrl';
 import { useFileLink, type useCourseActions } from '../../data/queries';
@@ -55,6 +58,13 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
   const [toDelete, setToDelete] = useState<Material | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [preview, setPreview] = useState<Material | null>(null);
+  const previewId = preview?.id;
+  const getPreviewUrl = useCallback(
+    () => fileLink.mutateAsync({ courseId, sectionId: section.id, materialId: previewId ?? '' }).then((l) => l.url),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [courseId, section.id, previewId],
+  );
   const items = section.materials;
 
   const run = async (fn: () => Promise<unknown>, success?: string) => {
@@ -70,10 +80,21 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
   const open = async (m: Material) => {
     try {
       if (m.kind === 'Link' && m.url) return await openUrl(m.url);
+      // Bilder und PDFs in der Vorschau (PDF zum Blättern); andere Dateien öffnen bzw. herunterladen.
+      if (m.kind === 'File' && previewKind(m.contentType, m.fileName) !== 'other') return setPreview(m);
       const link = await fileLink.mutateAsync({ courseId, sectionId: section.id, materialId: m.id });
       await openUrl(link.url);
     } catch (e) {
       notify('error', 'Öffnen nicht möglich', errorMessage(e));
+    }
+  };
+
+  const download = async (m: Material) => {
+    try {
+      const link = await fileLink.mutateAsync({ courseId, sectionId: section.id, materialId: m.id });
+      await downloadFile(link.url, m.fileName ?? m.title);
+    } catch (e) {
+      notify('error', 'Herunterladen nicht möglich', errorMessage(e));
     }
   };
 
@@ -136,16 +157,28 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
                     <Icon as={m.kind === 'File' ? fileIcon(m.contentType) : kindIcon[m.kind]} size="sm" className="text-secondary-900" />
                   </VStack>
                 )}
-                <VStack className="flex-1">
-                  <Text size="sm" bold className="text-typography-900" numberOfLines={1}>{m.title}</Text>
+                <Pressable
+                  className="flex-1 min-w-0"
+                  disabled={m.kind === 'Text'}
+                  onPress={() => void open(m)}
+                  accessibilityRole={m.kind === 'Text' ? undefined : 'button'}
+                  accessibilityLabel={m.kind === 'Text' ? undefined : `${m.title} ${m.kind === 'Link' ? 'öffnen' : 'ansehen'}`}
+                >
+                  <Text size="sm" bold className={`text-typography-900 ${m.kind !== 'Text' ? 'hover:underline' : ''}`} numberOfLines={1}>{m.title}</Text>
                   {m.kind === 'File' && (
                     <Text size="xs" numberOfLines={1} className="text-typography-500">{`${m.fileName ?? ''}${m.size ? ' · ' + formatFileSize(m.size) : ''}`}</Text>
                   )}
                   {m.kind === 'Link' && <Text size="xs" numberOfLines={1} className="text-typography-500">{m.url}</Text>}
-                </VStack>
-                {m.kind !== 'Text' && (
-                  <IconButton icon={ExternalLink} label={`${m.title} öffnen`} onPress={() => void open(m)} disabled={fileLink.isPending && fileLink.variables?.materialId === m.id} />
+                </Pressable>
+                {m.kind === 'Link' && <IconButton icon={ExternalLink} label={`${m.title} öffnen`} onPress={() => void open(m)} />}
+                {m.kind === 'File' && previewKind(m.contentType, m.fileName) !== 'other' && (
+                  <IconButton icon={Eye} label={`${m.title} ansehen`} onPress={() => void open(m)} />
                 )}
+                {m.kind === 'File' && (Platform.OS === 'web' ? (
+                  <IconButton icon={Download} label={`${m.title} herunterladen`} onPress={() => void download(m)} disabled={fileLink.isPending && fileLink.variables?.materialId === m.id} />
+                ) : previewKind(m.contentType, m.fileName) === 'other' ? (
+                  <IconButton icon={ExternalLink} label={`${m.title} öffnen`} onPress={() => void open(m)} disabled={fileLink.isPending && fileLink.variables?.materialId === m.id} />
+                ) : null)}
                 {editable && (
                   <RowActions
                     title={`Material „${m.title}“`}
@@ -194,6 +227,7 @@ export function MaterialList({ courseId, section, editable, actions }: { courseI
         </HStack>
       )}
 
+      {preview && <FilePreview material={preview} getUrl={getPreviewUrl} onClose={() => setPreview(null)} />}
       <ConfirmDialog
         isOpen={!!toDelete}
         title="Material löschen?"

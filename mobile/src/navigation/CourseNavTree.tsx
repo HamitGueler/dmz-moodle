@@ -97,7 +97,7 @@ export function CourseNavTree() {
                         className={`min-h-10 flex-row items-center gap-2.5 pl-7 pr-3 rounded-lg ${selected ? 'bg-tertiary-100' : 'data-[hover=true]:bg-secondary-100'} data-[focus-visible=true]:border-2 data-[focus-visible=true]:border-primary-500`}
                       >
                         <VStack style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: bannerColor(c) }} />
-                        <Text size="sm" numberOfLines={1} className={`flex-1 ${selected ? 'text-primary-500 font-semibold' : 'text-typography-700'}`}>{c.title}</Text>
+                        <Text size="sm" numberOfLines={1} className={`flex-1 min-w-0 ${selected ? 'text-primary-500 font-semibold' : 'text-typography-700'}`}>{c.title}</Text>
                       </Pressable>
                     </Link>
                   );

@@ -8,9 +8,16 @@ on:
         description: 'ID des erfolgreichen "Android APK"-Laufs'
         required: true
         type: string
+  push:
+    # Einmalig vom Arbeitsbranch auslösbar, solange der Workflow noch nicht auf main liegt.
+    branches: [claude/project-thread-glmkej]
+    paths: ['.github/workflows/apk-release.yml']
 permissions:
   contents: write
   actions: read
+env:
+  # Lauf vom 18.12.2026 (Stand 876efdc), genutzt beim push-Auslöser.
+  DEFAULT_RUN_ID: '50303684430'
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -19,14 +26,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: dmz-moodle-vorschau-apk
-          run-id: ${{ inputs.run_id }}
+          run-id: ${{ inputs.run_id || env.DEFAULT_RUN_ID }}
           github-token: ${{ github.token }}
           path: apk
       - name: Pre-Release "vorschau" ersetzen
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ inputs.run_id }}
+          RUN_ID: ${{ inputs.run_id || env.DEFAULT_RUN_ID }}
         run: |
           SHA=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .head_sha)
           mv apk/app-release.apk dmz-moodle-vorschau.apk

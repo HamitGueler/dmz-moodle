@@ -1,0 +1,36 @@
+name: APK veröffentlichen
+# Stellt eine fertige Vorschau-APK aus einem erfolgreichen "Android APK"-Lauf als
+# Pre-Release-Download bereit (Tag "vorschau", Datei dmz-moodle-vorschau.apk).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'ID des erfolgreichen "Android APK"-Laufs'
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmz-moodle-vorschau-apk
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Pre-Release "vorschau" ersetzen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          SHA=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .head_sha)
+          mv apk/app-release.apk dmz-moodle-vorschau.apk
+          gh release delete vorschau --yes --cleanup-tag || true
+          gh release create vorschau dmz-moodle-vorschau.apk --prerelease \
+            --target "$SHA" --title "Vorschau-APK" \
+            --notes "Vorschau-APK (Testkonten admin/lehrer/schueler). Stand $SHA, Lauf $RUN_ID."
